@@ -692,11 +692,11 @@ body.tm-open .toast{z-index:31}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="nap-core.js?v=2026-11-12.2"></script>
-<script src="nap-api.js?v=2026-11-12.2"></script>
+<script src="nap-core.js?v=2026-11-13.1"></script>
+<script src="nap-api.js?v=2026-11-13.1"></script>
 <script>
 'use strict';
-var NAP_DASH_VERSION = '2026-11-12.2';   // bump with every deploy (version-stamp rule, see AHBA_FieldOps_Handoff.md)
+var NAP_DASH_VERSION = '2026-11-13.1';   // bump with every deploy (version-stamp rule, see AHBA_FieldOps_Handoff.md)
 // Same Supabase project as the console and FMS. Confirm these two values equal the console's ahba-cloud.js before deploy (Task 11).
 var SB_URL = 'https://avjzkfxgzeyxtihkofed.supabase.co';
 var SB_KEY = 'sb_publishable_2JM51zp2r5GUICznc6Nz4Q_B4UFS1da';
@@ -781,6 +781,7 @@ async function boot() {
     p12Init();    // phase 12: may this session edit NAP locations? (async; the NAP detail shows "Edit location" when yes)
     p14Init();    // phase 14: stage / PDS / remark rights + the stage legend, filter and summary
     p15Init();    // phase 15: delete / restore a NAP, duplicate NPs (board roles, a database with nap-24)
+    p20Init();    // phase 20: who may merge (technicians / dispatcher by the setting merge_roles), delete, restore (nap-28)
     p16Init();    // phase 16: the NAP card on the Board map (hover / tap a marker)
     $('who').textContent = (C.teamOfEmail(state.email) || state.email) + ' · ' + (ACC.viewOnly ? 'view only' + (HANDOFF ? ' (from FieldOps)' : '') : state.role) + ' · v' + NAP_DASH_VERSION;
     applyAccess();
@@ -2846,7 +2847,8 @@ async function showDeskAudit(a, el) {
 // Who (the server is the real guard; these only decide what to show):
 //   remarks: read = board roles and NAP technicians (field role, also a session handed over from the phone); write = board roles.
 //   location: nap.my_location_access (board, and the QAS teams when location_edit_roles = 'board+field'); never a viewer or a handoff session.
-//   stencil: copy / rename = board roles (dispatcher, admin, super); merge = admin / super. Never viewers, technicians or handoff sessions.
+//   stencil: copy / rename = board roles (dispatcher, admin, super); merge = phase 20 (p20R: the server's my_merge_access; admin / super,
+//   and the dispatcher + the GC technicians while merge_roles allows it). Never viewers or handoff sessions.
 // Everything shown from the server or the user is escaped. Each save keeps one client_id while its values stay the same (a retry after a
 // network error cannot save twice) and is locked while busy. Async answers carry a token: an answer for another box / an older request is dropped.
 var P = C.p12;
@@ -2922,11 +2924,12 @@ function p12AfterDetail(b) {
 function p12BarHtml(b) {
   var btn = [];
   if (p12Board()) btn.push('<button class="btn sm" type="button" data-p12="copy">Copy stencil</button>', '<button class="btn sm" type="button" data-p12="ren"' + (P12.open === 'ren' ? ' aria-pressed="true"' : '') + '>Rename stencil</button>');
-  if (p12Admin()) btn.push('<button class="btn sm" type="button" data-p12="mg"' + (P12.open === 'mg' ? ' aria-pressed="true"' : '') + '>Merge into another NAP</button>');
+  if (p20R().merge) btn.push('<button class="btn sm" type="button" data-p12="mg"' + (P12.open === 'mg' ? ' aria-pressed="true"' : '') + '>Merge into another NAP</button>');
   if (p12LocOn()) btn.push('<button class="btn sm" type="button" data-p12="loc"' + (P12.open === 'loc' ? ' aria-pressed="true"' : '') + '>Edit location</button>');
-  if (!btn.length) return '';
+  var old20 = p20R().older ? '<div class="meta" data-p20-older>' + esc(R20.OLDER_MSG) + '</div>' : '';   // phase 20: a database without nap-28
+  if (!btn.length) return old20;
   var where = b.lat == null || b.lng == null ? 'No coordinates yet' : 'Location ' + Number(b.lat).toFixed(6) + ', ' + Number(b.lng).toFixed(6);
-  return '<div class="p12-bar">' + btn.join('') + '<span class="meta">' + esc(where) + '</span></div>';
+  return '<div class="p12-bar">' + btn.join('') + '<span class="meta">' + esc(where) + '</span></div>' + old20;
 }
 // focus survives a redraw of the panel (drawDetail rebuilds the whole detail): the last focused input is focused again
 document.addEventListener('focusin', function (ev) { var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-p12f')) P12.focus = { key: t.getAttribute('data-p12f'), at: Date.now(), pos: t.selectionStart }; });
@@ -3249,9 +3252,9 @@ async function p12RenSave() {
   if (state.sel && state.sel.box_id === box) drawDetail(false);
 }
 
-// ----- merge (admin / super) -----
+// ----- merge (phase 20: p20R().merge = admin / super, and the dispatcher + GC technicians while merge_roles allows it) -----
 function p12MgOpen(b) {
-  if (!p12Admin() || !p12Close()) return;
+  if (!p20R().merge || !p12Close()) return;
   P12.open = 'mg'; P12.note = null;
   P12.mg = { box_id: b.box_id, stencil: b.stencil, q: '', hits: [], hitsMsg: 'Type at least 3 characters of the target stencil, or paste it.', hitsTok: 0, target: null, pv: null, pvErr: '', pvTok: 0,
              reason: '', union: false, confirm: '', busy: false, cid: null, err: '' };
@@ -3262,7 +3265,7 @@ function p12MgRender(slot) {
   var g = P12.mg, pv = g.pv, ready = pv && g.target && pv.to && pv.to.box_id === g.target.box_id;
   var blocked = ready ? P.mergeBlocked(pv) : [];
   slot.innerHTML = '<div class="p12-pan" role="group" aria-label="Merge this NAP into another NAP"><h3>Merge <span class="p12-mono">' + esc(g.stencil) + '</span> into another NAP</h3>' +
-    '<div class="meta">For a NAP that is in the master twice. Everything of this NAP (audits, photos, port readings, remarks, dispatch items, location history) moves to the NAP you pick; this NAP is then deactivated. Admin only; it can only be undone by hand.</div>' +
+    '<div class="meta">For a NAP that is in the master twice. Everything of this NAP (audits, photos, port readings, remarks, dispatch items, location history) moves to the NAP you pick; this NAP is then deactivated. Check both stencils on site first: it can only be undone by hand (ask an admin). Deleting a NAP is not possible here.</div>' +
     '<div class="p12-row"><label>Target NAP (search)<input type="search" class="p12-mono" maxlength="80" autocomplete="off" spellcheck="false" data-p12-mq data-p12f="mq" placeholder="QCY003 LP114" value="' + esc(g.q) + '"></label>' +
     '<button class="btn sm" type="button" data-p12-paste>Paste stencil</button></div>' +
     '<div class="p12-hits" data-p12-hits>' + (g.hits.length ? g.hits.map(function (h, i) {
@@ -3274,7 +3277,8 @@ function p12MgRender(slot) {
         (blocked.length ? '<div class="warn" style="margin-top:6px">' + blocked.map(esc).join('<br>') + '</div>' :
           (pv.needs_np_union ? '<label style="display:flex;gap:6px;align-items:flex-start;color:var(--ink)"><input type="checkbox" data-p12-union' + (g.union ? ' checked' : '') + '> <span>I understand that ' + esc(pv.to.stencil) + ' will then have NP' + esc((pv.np_union || []).join(', NP')) + ' (' + esc(pv.total_ports_after) + ' ports).</span></label>' : '') +
           '<label>Reason (required)<input type="text" maxlength="200" autocomplete="off" data-p12-mreason data-p12f="mreason" placeholder="e.g. Same NAP listed twice in the master" value="' + esc(g.reason) + '"></label>' +
-          '<label>Type the target stencil to confirm<input type="text" class="p12-mono" maxlength="120" autocomplete="off" spellcheck="false" data-p12-mconfirm data-p12f="mconfirm" placeholder="' + esc(pv.to.stencil) + '" value="' + esc(g.confirm) + '"></label>')) : '') +
+          '<label>Type the target stencil to confirm<input type="text" class="p12-mono" maxlength="120" autocomplete="off" spellcheck="false" data-p12-mconfirm data-p12f="mconfirm" placeholder="' + esc(pv.to.stencil) + '" value="' + esc(g.confirm) + '"></label>' +
+          '<div class="meta" data-p20-who>' + esc(R20.whoLine(C.teamOfEmail(state.email) || state.email)) + '</div>')) : '') +
     '<div class="p12-acts">' + (ready && !blocked.length ? '<button class="btn sm pri" type="button" data-p12-mgo>Merge into ' + esc(g.target.stencil) + '</button>' : '') + '<button class="btn sm" type="button" data-p12-mcancel>Cancel</button></div>' +
     '<div class="p12-msg err" data-p12-merr role="alert"></div></div>';
   p12MgRefresh(slot);
@@ -3320,12 +3324,12 @@ async function p12MgPick(h) {
   p12MgRedraw();
 }
 async function p12MgGo() {
-  var g = P12.mg; if (!g || g.busy || !p12MgOk()) return;
+  var g = P12.mg; if (!g || g.busy || !p12MgOk() || !p20R().merge) return;
   if (!g.cid) g.cid = P.newClientId();
   g.busy = true; g.err = ''; p12MgRefresh(document.querySelector('[data-p12-slot]'));
   var res;
   try { res = await api.mergeBoxes({ client_id: g.cid, box_from: g.box_id, box_to: g.target.box_id, reason: g.reason.replace(/\s+/g, ' ').trim(), confirm: true, allow_np_union: !!(g.pv && g.pv.needs_np_union && g.union) }); }
-  catch (x) { g.busy = false; g.err = 'Not merged: ' + msgOf(x); toast(g.err); p12MgRefresh(document.querySelector('[data-p12-slot]')); return; }
+  catch (x) { g.busy = false; g.err = 'Not merged: ' + R20.errorText(x); toast(g.err); if (/NAP_FORBIDDEN/.test(String(x && (x.code || x.message) || ''))) p20Init(); p12MgRefresh(document.querySelector('[data-p12-slot]')); return; }
   g.busy = false;
   var from = g.box_id, fromSt = g.stencil, to = g.target.box_id, toSt = g.target.stencil, mv = (res && res.moved) || {};
   p12Close();
@@ -3940,7 +3944,11 @@ var P15S = { on: null, tok: 0,
              dup: { brgy: '', rows: [], total: null, off: 0, busy: false, err: '', seq: 0, loaded: false },
              dl: { brgy: '', q: '', rows: [], total: null, off: 0, busy: false, err: '', seq: 0, loaded: false } };
 var p15RenTimer = null;
-function p15R() { return R15.rights(ACC.ok ? ACC.role : '', !!HANDOFF); }
+function p15R() {   // phase 20: merge follows p20R (the setting merge_roles); delete / restore stay board / admin and never widen
+  var r = R15.rights(ACC.ok ? ACC.role : '', !!HANDOFF), x = p20R();
+  r.merge = x.merge; r.del = r.del && x.del; r.restore = r.restore && x.restore;
+  return r;
+}
 function p15On() { return P15S.on === true && p15R().del; }
 async function p15Init() {
   var tok = ++P15S.tok, was = P15S.on;
@@ -4065,7 +4073,7 @@ function p15Gone(id) {
   P15S.ov = null; P15S.ren = null; P15S.dl.loaded = false; P15S.dup.loaded = false;
 }
 
-// ----- Merge it into this NAP (admin): the phase 12 merge flow, opened on the OTHER NAP with this NAP as the target -----
+// ----- Merge it into this NAP (phase 20: whoever p20R().merge allows): the phase 12 merge flow, opened on the OTHER NAP with this NAP as the target -----
 async function p15MergeInto(fromId, fromStc, toId, toStc) {
   if (!p15R().merge || p15Busy()) return;
   var b = state.known[fromId] || await p12Fresh(fromId, fromStc);
@@ -4422,6 +4430,27 @@ function p16Copy(text) {
   };
   try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(s).then(done, fallback); return; } } catch (x) { /* fall back */ }
   fallback();
+}
+// =====================================================================================================================================
+
+// ===== phase 20 (2026-11-13.1): who may MERGE / DELETE / RESTORE a NAP (nap-28 nap.my_merge_access, setting merge_roles). Self-contained. =====
+// Owner 2026-11-13: technicians may MERGE NAP stencils, never DELETE; Delete NAP = dispatcher / admin (console users), Restore = admin.
+// ONE my_merge_access read after sign-in (not for a viewer or a session handed over from the phone). NapCore.p20.rights decides what shows:
+// Merge = the server's answer (admin / super; the dispatcher and the GC technicians while merge_roles allows it), on the full dashboard and in
+// the technician map view's NAP details sheet; Delete NAP / Restore = the phase 15 rules (never a technician, never wider than the server says).
+// A database without nap-28: the phase 12 rule (merge = admin only) and, for a dispatcher / technician, one "not updated yet" line in the NAP
+// details. A merge refused as NAP_FORBIDDEN (the setting changed meanwhile) asks again. Every text is escaped.
+var R20 = C.p20;
+var P20S = { acc: null, tok: 0 };
+function p20R() { return R20.rights(ACC.ok ? ACC.role : '', !!HANDOFF, P20S.acc); }
+async function p20Init() {
+  var tok = ++P20S.tok, was = JSON.stringify(p20R());
+  if (HANDOFF || !ACC.ok || ACC.role === 'viewer') { P20S.acc = null; return; }
+  var a = null;
+  try { a = await api.myMergeAccess(); } catch (e) { a = null; }
+  if (tok !== P20S.tok) return;
+  P20S.acc = a;
+  if (JSON.stringify(p20R()) !== was && state.sel) drawDetail(false);
 }
 // =====================================================================================================================================
 

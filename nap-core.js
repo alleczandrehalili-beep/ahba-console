@@ -1007,7 +1007,8 @@
       out.push(pv.from.stencil + ' is then deactivated ("Merged into ' + pv.to.stencil + '") and keeps its stencil for the history.');
       return out;
     }
-    var BLOCKED = { same_box: 'Pick two different NAPs.', target_inactive: 'The target NAP is deactivated: merge into an active NAP.', source_already_merged: 'This NAP was already merged into another NAP.' };
+    var BLOCKED = { same_box: 'Pick two different NAPs.', target_inactive: 'The target NAP is deactivated: merge into an active NAP.', source_already_merged: 'This NAP was already merged into another NAP.',
+                    source_inactive: 'This NAP is deactivated: only an admin can merge it.' };
     function mergeBlocked(pv) { return ((pv && pv.blocked) || []).map(function (k) { return BLOCKED[k] || k; }); }
     // errors the server sends, in one sentence for the screens (NAP_ codes stripped elsewhere)
     return { REMARK_MAX: REMARK_MAX, REASON_MIN: REASON_MIN, REASON_MAX: REASON_MAX, QC: QC, BANDS: BANDS,
@@ -1714,8 +1715,41 @@
              change: change, item: item, model: model, loader: loader, args: args };
   })();
   // ======================================================================================================================
+  // ---------- phase 20: who may MERGE / DELETE / RESTORE a NAP (nap-28: nap.my_merge_access + the setting merge_roles) ----------
+  // The server is the real guard; this only decides which controls the dashboard shows. Merge = what the database answers (my_merge_access:
+  // admin / super always; the dispatcher and the GC technicians while merge_roles allows it), never a viewer or a session handed over from the
+  // phone. A database without nap-28 (acc.missing) or no answer yet (acc null): the phase 12 rule, merge = admin / super only. Delete = the
+  // dispatcher / admin / super (never a technician); Restore = admin / super (unchanged phase 15 rules; a server answer can only narrow them).
+  var P20 = (function () {
+    var BOARD = ['dispatcher', 'admin', 'superadmin'], ADMIN = ['admin', 'superadmin'], MERGERS = ['dispatcher', 'admin', 'superadmin', 'field'];
+    var OLDER_MSG = 'Merge: the database is not updated yet for merges by technicians and the dispatcher (phase 20). Ask the owner; an admin can still merge.';
+    function str(v) { return String(v == null ? '' : v); }
+    function answer(acc) { return acc && typeof acc === 'object' && !Array.isArray(acc) && !acc.missing ? acc : null; }
+    // role = the dashboard role (NapCore.dashAccess), handoff = a session handed over from the phone, acc = the my_merge_access answer
+    function rights(role, handoff, acc) {
+      var r = str(role), ok = !handoff, a = answer(acc);
+      var merge = ok && (a ? a.merge === true && MERGERS.indexOf(r) >= 0 : ADMIN.indexOf(r) >= 0);
+      var del = ok && BOARD.indexOf(r) >= 0 && !(a && a.delete === false);
+      var restore = ok && ADMIN.indexOf(r) >= 0 && !(a && a.restore === false);
+      var older = ok && !!(acc && typeof acc === 'object' && acc.missing) && (r === 'dispatcher' || r === 'field');
+      return { merge: merge, del: del, restore: restore, older: older };
+    }
+    // the line under the merge confirmation: who will be recorded
+    function whoLine(name) { var n = str(name).trim(); return 'The merge is recorded with your account' + (n ? ' (' + n + ')' : '') + ', the date and time and the reason.'; }
+    // the server's merge refusals, readable (the NAP_ code stripped by the caller's msgOf)
+    function errorText(e) {
+      var m = str(e && typeof e === 'object' ? e.message : e).replace(/^NAP_[A-Z_]+:\s*/, '');
+      if (/^only an admin can merge NAPs/.test(m)) return 'Only an admin can merge NAPs now (setting merge_roles).';
+      if (/^only the dispatcher or an admin can merge NAPs/.test(m)) return 'Only the dispatcher or an admin can merge NAPs now (setting merge_roles).';
+      if (/^both NAPs must be active/.test(m)) return 'Both NAPs must be active: one of them was deleted, merged or deactivated meanwhile.';
+      return m || 'Unknown error';
+    }
+    return { OLDER_MSG: OLDER_MSG, rights: rights, whoLine: whoLine, errorText: errorText };
+  })();
+  // ======================================================================================================================
 
   return {
+    p20: P20,
     p18: P18,
     // phase 19: the account label rule (nap-27)
     acct: ACCT,

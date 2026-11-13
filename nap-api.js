@@ -570,6 +570,25 @@
   var createBase18 = create;
   create = function (client) { var api = createBase18(client), d = p18Api(client); Object.keys(d).forEach(function (k) { api[k] = d[k]; }); return api; };
   // ======================================================================================================================
+  // ---------- phase 20: who may merge / delete / restore (nap-28 nap.my_merge_access). Self-contained block: adds one read to every api ----------
+  // A database without nap-28: myMergeAccess answers {missing: true} (the dashboard keeps the phase 12 rule: merge = admin only).
+  function p20Api(client) {
+    var nap = function () { return client.schema('nap'); };
+    function missingFn(err) { return /PGRST202|could not find the function|does not exist|42883/i.test(String((err && err.message) || '') + ' ' + String((err && err.code) || '')) && !/^NAP_/.test(String((err && err.message) || '')); }
+    return {
+      // {merge, delete, restore, merge_roles} for the signed-in account; without nap-28: {missing: true}
+      myMergeAccess: function () {
+        return Promise.resolve(nap().rpc('my_merge_access')).then(function (r) {
+          if (r && r.error) { if (missingFn(r.error)) return { missing: true }; throw fail(r.error, r.status); }
+          if (!r || !r.data || typeof r.data !== 'object' || Array.isArray(r.data)) throw fail({ message: 'NAP_ERROR: empty answer' });
+          return r.data;
+        });
+      }
+    };
+  }
+  var createBase20 = create;
+  create = function (client) { var api = createBase20(client), d = p20Api(client); Object.keys(d).forEach(function (k) { api[k] = d[k]; }); return api; };
+  // ======================================================================================================================
 
   return { create: create, BUCKET: BUCKET, isAuthError: isAuthError, signInFirst: signInFirst, guardAuth: guardAuth };
 });
