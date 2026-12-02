@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-02.2';
+const APP_VERSION='2026-12-02.3';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -4533,6 +4533,21 @@ async function teamAnalyzeExport(){
       byRate.slice(-3).reverse().forEach((r,i)=>lines.push({row:rateLine(r,i)}));
       sideBlocks.push({startRow,lines});
     });
+    // PER-MONTH breakdown (owner 2026-12-02): TOTAL COMPLETED LANG bawat buwan —
+    // matrix: TEAM pababa, buwan pakanan, TOTAL sa dulo, ALL TEAMS sa ilalim.
+    totAoa.push([]);
+    totLblRows.add(totAoa.length); totAoa.push([`INSTALLS (COMPLETED) PER MONTH — ${year}`]);
+    const mLbls=months.map(m=>taMonthLabel(m).split(' ')[0].toUpperCase());
+    totHdrRows.add(totAoa.length); totAoa.push(['TEAM',...mLbls,'TOTAL']);
+    const instBy={}; months.forEach(m=>per[m].forEach(t=>{ (instBy[t.team]=instBy[t.team]||{})[m]=+t.installs||0; }));
+    Object.keys(instBy).map(team=>{
+      const rowVals=months.map(m=>(instBy[team]||{})[m]||0);
+      return {team,rowVals,tot:rowVals.reduce((a,b)=>a+b,0)};
+    }).sort((a,b)=>(b.tot-a.tot)||a.team.localeCompare(b.team))
+      .forEach(r=>totAoa.push([r.team,...r.rowVals,r.tot]));
+    const colTot=months.map(m=>per[m].reduce((a,t)=>a+(+t.installs||0),0));
+    totHdrRows.add(totAoa.length);
+    totAoa.push(['ALL TEAMS',...colTot,colTot.reduce((a,b)=>a+b,0)]);
     // Ipinta ang side blocks sa columns P–R (index 15–17), pantay sa simula ng bawat quarter.
     sideBlocks.forEach(b=>{
       b.lines.forEach((ln,i)=>{
