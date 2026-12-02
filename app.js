@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-02.1';
+const APP_VERSION='2026-12-02.2';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -4402,6 +4402,62 @@ function taPaint(){
   if(tq){ tq.oninput=()=>{ taQuery=tq.value; const v=tq.value; taPaint(); const t2=document.getElementById('taTeamQ'); if(t2){ t2.focus(); t2.value=v; try{ t2.setSelectionRange(v.length,v.length); }catch(_e){} } }; }
 }
 // EXPORT = laging YTD (Enero → kasalukuyang buwan): isang sheet BAWAT BUWAN + TOTAL sheet.
+// ── Loads-per-day PIVOT (owner 2026-12-02): kasabay ng Analyze Export, pangalawang
+// workbook na totoong Excel PivotTables sa ibabaw ng full-detail cache — double-click
+// sa bilang ng kahit anong araw = lalabas ang buong detalye ng mga load na iyon.
+async function taFetchLoadDetail(startDate,endDate){
+  const rows=[];
+  const sel='id,job_order_no,team,subscriber,brgy,area,city,district,status,load_date,completed_at,plan,created_by,encoded_by';
+  for(let off=0;off<30000;off+=1000){
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?select=${sel}&team=not.is.null&deleted_at=is.null&load_type=not.eq.SLR-TICKET&load_date=gte.${startDate}&load_date=lt.${endDate}&order=load_date.asc&limit=1000&offset=${off}`,
+      {headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const page=await r.json(); rows.push(...page);
+    if(page.length<1000) break;
+  }
+  return rows.filter(j=>taIsAhba(j.team)&&j.team!=='AHBA_TEST');
+}
+// PURE spec builder — testable: detail rows → buildSalesWorkbook spec.
+function taLoadPivotSpec(jobsArr){
+  const or_=(v,alt)=>{ const t=(v==null?'':String(v)).trim(); return t||alt; };
+  const DETAIL={name:'Loads detail',
+    headers:['LOAD DATE','MONTH','TEAM','WO ID','JO NO.','SUBSCRIBER','BARANGAY','AREA','DISTRICT','STATUS','PLAN','ENCODED BY','COMPLETED AT','LOAD COUNT','COMPLETED COUNT'],
+    rows:jobsArr.map(j=>{
+      const d=String(j.load_date||'').slice(0,10);
+      return [d, d.slice(0,7), j.team,
+        j.id, j.job_order_no||'', j.subscriber||'',
+        or_(j.brgy,'(no barangay)'), j.area||'', j.district?('District '+j.district):'(no district)',
+        or_(String(j.status||'').toUpperCase(),'(none)'), j.plan||'',
+        or_(j.encoded_by||j.created_by,'(unknown)'),
+        j.completed_at?String(j.completed_at).slice(0,10):'',
+        1, String(j.status||'').toLowerCase()==='completed'?1:0];
+    })};
+  const VALS=[{field:'LOAD COUNT',name:'Loads dispatched'},
+              {field:'COMPLETED COUNT',name:'Completed'},
+              {field:'Completion %',name:'Completion %',numFmt:10}];
+  return {
+    source:DETAIL, sheets:[],
+    calc:[{name:'Completion %',formula:"IF('LOAD COUNT'=0,0,'COMPLETED COUNT'/'LOAD COUNT')"}],
+    pivots:[
+      {name:'Loads per day',    rowFields:['LOAD DATE'], data:VALS},
+      {name:'Per team · day',   rowFields:['TEAM','LOAD DATE'], subtotal:[0], data:VALS},
+      {name:'Per day · team',   rowFields:['LOAD DATE','TEAM'], subtotal:[0], data:VALS}
+    ]};
+}
+async function taExportLoadPivot(startDate,endDate,fname){
+  if(!(window.FieldSalesOps&&FieldSalesOps.buildWorkbook)){ showToast('Pivot writer not loaded — hard reload the console'); return; }
+  try{ await ensureJSZip(); }catch(_){ showToast('Excel library failed to load'); return; }
+  const det=await taFetchLoadDetail(startDate,endDate);
+  if(!det.length){ showToast('No loads in the range for the per-day pivot'); return; }
+  const parts=FieldSalesOps.buildWorkbook(taLoadPivotSpec(det));
+  const zip=new JSZip();
+  Object.keys(parts).forEach(k=>zip.file(k,parts[k]));
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',
+    mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=fname; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
 async function teamAnalyzeExport(){
   try{ await ensureXLSXStyle(); }catch(_){ showToast('Excel library failed to load'); return; }
   const btn=document.getElementById('taExport');
@@ -4520,6 +4576,13 @@ async function teamAnalyzeExport(){
     XLSX.utils.book_append_sheet(wb,styleTA(wsTot,null,totHdrRows,totLblRows,sideLblRows),`TOTAL YTD ${year}`);
     months.forEach(m=>{ XLSX.utils.book_append_sheet(wb,styleTA(taCols(XLSX.utils.json_to_sheet(per[m].map(t=>mkRow(t,crew[m]))),10,15),8),taMonthLabel(m)); });
     const out=XLSX.write(wb,{type:'array',bookType:'xlsx'}); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'application/octet-stream'})); a.download=`AHBA_team_performance_YTD_${year}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+    // Pangalawang file (owner 2026-12-02): Loads-per-day PIVOT — payagan ang "multiple
+    // downloads" kung magtanong ang browser.
+    if(btn) btn.textContent='Building the per-day pivot…';
+    try{
+      const _nm=new Date(manilaToday().slice(0,7)+'-15T00:00:00'); _nm.setMonth(_nm.getMonth()+1);
+      await taExportLoadPivot(year+'-01-01', _nm.toISOString().slice(0,7)+'-01', `AHBA_Loads_per_day_${year}.xlsx`);
+    }catch(e){ showToast('Per-day pivot failed: '+(e.message||e)); }
     showToast(`YTD ${year} exported — AHBA teams only · ${months.length} month sheets + TOTAL`);
   }catch(e){ showToast('Export failed: '+(e.message||e)); }
   if(btn) btn.textContent='Export Excel';
