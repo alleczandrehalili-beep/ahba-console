@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-02.5';
+const APP_VERSION='2026-12-02.6';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -4421,10 +4421,10 @@ async function taFetchLoadDetail(startDate,endDate){
 function taLoadPivotSpec(jobsArr){
   const or_=(v,alt)=>{ const t=(v==null?'':String(v)).trim(); return t||alt; };
   const DETAIL={name:'Loads detail',
-    headers:['LOAD DATE','MONTH','TEAM','WO ID','JO NO.','SUBSCRIBER','BARANGAY','AREA','DISTRICT','STATUS','PLAN','ENCODED BY','COMPLETED AT','LOAD COUNT','COMPLETED COUNT'],
+    headers:['LOAD DATE','MONTH','DAY','TEAM','WO ID','JO NO.','SUBSCRIBER','BARANGAY','AREA','DISTRICT','STATUS','PLAN','ENCODED BY','COMPLETED AT','LOAD COUNT','COMPLETED COUNT'],
     rows:jobsArr.map(j=>{
       const d=String(j.load_date||'').slice(0,10);
-      return [d, d.slice(0,7), j.team,
+      return [d, d.slice(0,7), d.slice(8,10), j.team,
         j.id, j.job_order_no||'', j.subscriber||'',
         or_(j.brgy,'(no barangay)'), j.area||'', j.district?('District '+j.district):'(no district)',
         or_(String(j.status||'').toUpperCase(),'(none)'), j.plan||'',
@@ -4442,6 +4442,8 @@ function taLoadPivotSpec(jobsArr){
       // Hagdan (owner 2026-12-02): piliin/palawakin ang BUWAN → lalabas ang per-ARAW
       // sa ibaba → sa loob ng araw ang per-TEAM. Double-click sa kahit anong bilang =
       // buong detalye ng mga load (Excel drill-through sa cache).
+      {name:'Team × day',             rowFields:['MONTH','TEAM'], colField:'DAY',
+        data:[{field:'LOAD COUNT',name:'Loads dispatched'}]},
       {name:'Per month · day · team', rowFields:['MONTH','LOAD DATE','TEAM'], subtotal:[0,1], data:VALS},
       {name:'Per team · day',         rowFields:['TEAM','LOAD DATE'], subtotal:[0], data:VALS}
     ]};
@@ -4596,7 +4598,30 @@ async function teamAnalyzeExport(){
     const wsTot=taCols(XLSX.utils.aoa_to_sheet(totAoa),9,14);
     wsTot['!cols'][14]={wch:2}; wsTot['!cols'][15]={wch:30}; wsTot['!cols'][16]={wch:16}; wsTot['!cols'][17]={wch:18};
     XLSX.utils.book_append_sheet(wb,styleTA(wsTot,null,totHdrRows,totLblRows,sideLblRows),'Quarters & Ranking');
-    months.forEach(m=>{ XLSX.utils.book_append_sheet(wb,styleTA(taCols(XLSX.utils.json_to_sheet(per[m].map(t=>mkRow(t,crew[m]))),10,15),8),taMonthLabel(m)); });
+    // Month sheets (owner mock 2026-12-02): sa ILALIM ng team table, TEAM × DAY matrix —
+    // GROUP|TEAM|DRIVER|INSTALLER 1|INSTALLER 2|1..31, bawat cell = LOADS DISPATCHED ng
+    // team sa araw na iyon. Ang buong detalye per cell = sa pivot file (Team × day).
+    if(btn) btn.textContent='Fetching load details…';
+    let DET=[]; try{
+      const _de=new Date(manilaToday().slice(0,7)+'-15T00:00:00'); _de.setMonth(_de.getMonth()+1);
+      DET=await taFetchLoadDetail(year+'-01-01', _de.toISOString().slice(0,7)+'-01');
+    }catch(e){ DET=[]; }
+    const detByMonth={}; DET.forEach(j2=>{ const mm=String(j2.load_date).slice(0,7); (detByMonth[mm]=detByMonth[mm]||[]).push(j2); });
+    months.forEach(m=>{
+      const ws=taCols(XLSX.utils.json_to_sheet(per[m].map(t=>mkRow(t,crew[m]))),10,15);
+      const det=(detByMonth[m]||[]);
+      const R=per[m].length+2;
+      const nd=new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate();
+      const dayN=Array.from({length:nd},(_,k)=>k+1);
+      const cnt={}; det.forEach(j2=>{ const t=j2.team, d=+String(j2.load_date).slice(8,10); (cnt[t]=cnt[t]||{})[d]=(cnt[t][d]||0)+1; });
+      const teamsM=Object.keys(cnt).sort((a,b)=>{ const ta=dayN.reduce((x,d)=>x+(cnt[a][d]||0),0), tb=dayN.reduce((x,d)=>x+(cnt[b][d]||0),0); return (tb-ta)||a.localeCompare(b); });
+      if(teamsM.length){
+        const lbl=new Array(5+nd).fill(''); lbl[5+Math.floor((nd-1)/2)]='LOADS DISPATCHED';
+        XLSX.utils.sheet_add_aoa(ws,[lbl,['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2',...dayN],
+          ...teamsM.map(t=>['AHBA',t,taMode(crew[m],t,'crew_driver'),taMode(crew[m],t,'crew_tech1'),taMode(crew[m],t,'crew_tech2'),...dayN.map(d=>cnt[t][d]||0)])],{origin:{r:R,c:0}});
+      }
+      XLSX.utils.book_append_sheet(wb,styleTA(ws,8),taMonthLabel(m));
+    });
     const out=XLSX.write(wb,{type:'array',bookType:'xlsx'}); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'application/octet-stream'})); a.download=`AHBA_team_performance_YTD_${year}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
     // Pangalawang file (owner 2026-12-02): Loads-per-day PIVOT — payagan ang "multiple
     // downloads" kung magtanong ang browser.
