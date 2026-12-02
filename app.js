@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-02.8';
+const APP_VERSION='2026-12-02.9';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -4409,7 +4409,7 @@ async function taFetchLoadDetail(startDate,endDate){
   const rows=[];
   const sel='id,job_order_no,team,subscriber,brgy,area,city,district,status,load_date,completed_at,plan,created_by,encoded_by';
   for(let off=0;off<30000;off+=1000){
-    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?select=${sel}&team=not.is.null&deleted_at=is.null&load_type=not.eq.SLR-TICKET&load_date=gte.${startDate}&load_date=lt.${endDate}&order=load_date.asc&limit=1000&offset=${off}`,
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?select=${sel}&team=not.is.null&deleted_at=is.null&or=(load_type.is.null,load_type.neq.SLR-TICKET)&load_date=gte.${startDate}&load_date=lt.${endDate}&order=load_date.asc&limit=1000&offset=${off}`,
       {headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
     if(!r.ok) throw new Error('HTTP '+r.status);
     const page=await r.json(); rows.push(...page);
@@ -4486,7 +4486,7 @@ async function teamAnalyzeExport(){
     // Monthly marker (owner 2026-09-28): 51+ PERFORMER · 50 PASSED · 30–49 EVALUATION · <30 FAILED
     const mark=inst=>{ const n=+inst||0; return n>50?'PERFORMER':(n===50?'PASSED':(n>=30?'EVALUATION':'FAILED')); };
     const mkRow=(t,cw)=>({'GROUP':taIsAhba(t.team)?'AHBA':'SUBCON','TEAM':t.team,'DRIVER':taMode(cw,t.team,'crew_driver'),'INSTALLER 1':taMode(cw,t.team,'crew_tech1'),'INSTALLER 2':taMode(cw,t.team,'crew_tech2'),'LOADS DISPATCHED':t.dispatched,'INSTALLS (COMPLETED)':t.installs,'COMPLETION RATE (%)':cr(t.installs,t.dispatched),'REMARKS':mark(t.installs),'DAYS DISPATCHED':t.att_days,'TOTAL HOURS LOGGED':t.att_hours,'AVG DAILY HOURS':t.avg_daily_hours,'HOURS PER INSTALL':t.hours_per_install,'AVG WORK HRS PER JO':t.avg_work_hours,'AREAS COVERED':(t.areas||[]).join(', ')});
-    const wb=XLSX.utils.book_new();
+    /* one-file export: SheetJS wb hindi na ginagamit */
     // TOTAL sheet: YTD table sa itaas + PER-QUARTER breakdown sa ilalim (owner 2026-09-28).
     const TOT_HEADERS=['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2','LOADS DISPATCHED','INSTALLS (COMPLETED)','COMPLETION RATE (%)','DAYS DISPATCHED','TOTAL HOURS LOGGED','AVG DAILY HOURS','HOURS PER INSTALL','AVG WORK HRS PER JO','AREAS COVERED'];
     const aggRows=mos=>{
@@ -4591,47 +4591,51 @@ async function teamAnalyzeExport(){
       return {team,rowVals,tot:rowVals.reduce((a,b)=>a+b,0)};
     }).sort((a,b)=>(b.tot-a.tot)||a.team.localeCompare(b.team))
       .forEach(r=>matAoa.push(['AHBA',r.team,taMode(allCrew,r.team,'crew_driver'),taMode(allCrew,r.team,'crew_tech1'),taMode(allCrew,r.team,'crew_tech2'),...r.rowVals]));
-    const wsMat=XLSX.utils.aoa_to_sheet(matAoa);
-    wsMat['!cols']=[{wch:8},{wch:14},{wch:20},{wch:22},{wch:22},...months.map(()=>({wch:10}))];
-    XLSX.utils.book_append_sheet(wb,styleTA(wsMat,null,matHdr,matLbl,new Set()),`TOTAL YTD ${year}`);
-    // Ang dating YTD table + quarterly blocks + leaderboards — buo pa rin, sariling sheet.
-    const wsTot=taCols(XLSX.utils.aoa_to_sheet(totAoa),9,14);
-    wsTot['!cols'][14]={wch:2}; wsTot['!cols'][15]={wch:30}; wsTot['!cols'][16]={wch:16}; wsTot['!cols'][17]={wch:18};
-    XLSX.utils.book_append_sheet(wb,styleTA(wsTot,null,totHdrRows,totLblRows,sideLblRows),'Quarters & Ranking');
-    // Month sheets (owner mock 2026-12-02): sa ILALIM ng team table, TEAM × DAY matrix —
-    // GROUP|TEAM|DRIVER|INSTALLER 1|INSTALLER 2|1..31, bawat cell = LOADS DISPATCHED ng
-    // team sa araw na iyon. Ang buong detalye per cell = sa pivot file (Team × day).
+    // IISANG workbook (owner 2026-12-02): lahat ng sheet ay dadaan sa pivot writer.
+    const PLAIN=[];
+    PLAIN.push({name:`TOTAL YTD ${year}`,aoa:true,rows:matAoa,hdrRows:[...matHdr],lblRows:[...matLbl],
+      cols:[8,14,20,22,22,...months.map(()=>10)]});
+    PLAIN.push({name:'Quarters & Ranking',aoa:true,rows:totAoa,hdrRows:[...totHdrRows],lblRows:[...totLblRows,...sideLblRows],
+      cols:[8,14,20,22,22,16,18,18,10,14,16,14,14,16,2,30,16,18]});
+    // Month sheets: team table sa itaas (hindi ginagalaw), TEAM × DAY matrix sa ilalim.
     if(btn) btn.textContent='Fetching load details…';
     let DET=[]; try{
       const _de=new Date(manilaToday().slice(0,7)+'-15T00:00:00'); _de.setMonth(_de.getMonth()+1);
       DET=await taFetchLoadDetail(year+'-01-01', _de.toISOString().slice(0,7)+'-01');
     }catch(e){ DET=[]; }
     const detByMonth={}; DET.forEach(j2=>{ const mm=String(j2.load_date).slice(0,7); (detByMonth[mm]=detByMonth[mm]||[]).push(j2); });
+    const MK_HEADERS=['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2','LOADS DISPATCHED','INSTALLS (COMPLETED)','COMPLETION RATE (%)','REMARKS','DAYS DISPATCHED','TOTAL HOURS LOGGED','AVG DAILY HOURS','HOURS PER INSTALL','AVG WORK HRS PER JO','AREAS COVERED'];
     months.forEach(m=>{
-      const ws=taCols(XLSX.utils.json_to_sheet(per[m].map(t=>mkRow(t,crew[m]))),10,15);
+      const aoa=[MK_HEADERS.slice()], hdrRows=[0], lblRows=[];
+      per[m].forEach(t=>{ const r=mkRow(t,crew[m]); aoa.push(MK_HEADERS.map(h=>r[h]==null?'':r[h])); });
       const det=(detByMonth[m]||[]);
-      const R=per[m].length+2;
       const nd=new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate();
       const dayN=Array.from({length:nd},(_,k)=>k+1);
       const cnt={}; det.forEach(j2=>{ const t=j2.team, d=+String(j2.load_date).slice(8,10); (cnt[t]=cnt[t]||{})[d]=(cnt[t][d]||0)+1; });
-      // Sunod-sunod ang teams (owner 2026-12-02): AHBA_SLI001, AHBA_SLI002, … — team-code order.
       const teamsM=Object.keys(cnt).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
       if(teamsM.length){
+        aoa.push([]);
         const lbl=new Array(5+nd).fill(''); lbl[5+Math.floor((nd-1)/2)]='LOADS DISPATCHED';
-        XLSX.utils.sheet_add_aoa(ws,[lbl,['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2',...dayN],
-          ...teamsM.map(t=>['AHBA',t,taMode(crew[m],t,'crew_driver'),taMode(crew[m],t,'crew_tech1'),taMode(crew[m],t,'crew_tech2'),...dayN.map(d=>cnt[t][d]||0)])],{origin:{r:R,c:0}});
+        lblRows.push(aoa.length); aoa.push(lbl);
+        hdrRows.push(aoa.length); aoa.push(['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2',...dayN]);
+        teamsM.forEach(t=>aoa.push(['AHBA',t,taMode(crew[m],t,'crew_driver'),taMode(crew[m],t,'crew_tech1'),taMode(crew[m],t,'crew_tech2'),...dayN.map(d=>cnt[t][d]||0)]));
       }
-      XLSX.utils.book_append_sheet(wb,styleTA(ws,8),taMonthLabel(m));
+      PLAIN.push({name:taMonthLabel(m),aoa:true,rows:aoa,hdrRows,lblRows,
+        cols:[8,14,20,22,22,...Array.from({length:Math.max(nd,10)},()=>8)]});
     });
-    const out=XLSX.write(wb,{type:'array',bookType:'xlsx'}); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'application/octet-stream'})); a.download=`AHBA_team_performance_YTD_${year}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
-    // Pangalawang file (owner 2026-12-02): Loads-per-day PIVOT — payagan ang "multiple
-    // downloads" kung magtanong ang browser.
-    if(btn) btn.textContent='Building the per-day pivot…';
-    try{
-      const _nm=new Date(manilaToday().slice(0,7)+'-15T00:00:00'); _nm.setMonth(_nm.getMonth()+1);
-      await taExportLoadPivot(year+'-01-01', _nm.toISOString().slice(0,7)+'-01', `AHBA_Loads_per_day_${year}.xlsx`);
-    }catch(e){ showToast('Per-day pivot failed: '+(e.message||e)); }
-    showToast(`YTD ${year} exported — AHBA teams only · ${months.length} month sheets + TOTAL`);
+    // Pivot cache + pivots + LAHAT ng report sheets = IISANG file, isang download.
+    if(btn) btn.textContent='Building the workbook…';
+    if(!(window.FieldSalesOps&&FieldSalesOps.buildWorkbook)){ showToast('Pivot writer not loaded — hard reload the console'); return; }
+    try{ await ensureJSZip(); }catch(_){ showToast('Excel library failed to load'); return; }
+    const spec=taLoadPivotSpec(DET);
+    spec.sheets=PLAIN;
+    const parts=FieldSalesOps.buildWorkbook(spec);
+    const zip=new JSZip();
+    Object.keys(parts).forEach(k=>zip.file(k,parts[k]));
+    const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',
+      mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`AHBA_team_performance_YTD_${year}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+    showToast(`YTD ${year} exported — isang file: pivots + TOTAL + ${months.length} month sheets`);
   }catch(e){ showToast('Export failed: '+(e.message||e)); }
   if(btn) btn.textContent='Export Excel';
 }

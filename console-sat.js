@@ -893,20 +893,37 @@
     const STYLES='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
       +'<styleSheet xmlns="'+NS+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
       +'<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>'
-      +'<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+      +'<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+      +'<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>'
       +'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
       +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      +'<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-      +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+      +'<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+      +'<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
       +'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
     function cell(ref,v,bold){
       if(v===''||v===null||v===undefined) return '';
-      const s=bold?' s="1"':'';
+      const s=bold?(' s="'+(bold===2?2:1)+'"'):'';
       if(typeof v==='number'&&isFinite(v)) return '<c r="'+ref+'"'+s+'><v>'+v+'</v></c>';
       return '<c r="'+ref+'"'+s+' t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>';
     }
     function dataSheet(s){
+      /* AOA mode (2026-12-02): s.rows = buong grid; s.hdrRows = row indexes na dilaw+bold,
+         s.lblRows = bold; walang auto-header. Ginagamit ng pinagsamang YTD workbook. */
+      if(s.aoa){
+        const B=s.rows, hs=new Set(s.hdrRows||[]), ls=new Set(s.lblRows||[]);
+        let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="'+NS+'">';
+        if(s.cols&&s.cols.length) x+='<cols>'+s.cols.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols>';
+        x+='<sheetData>';
+        B.forEach((r,ri)=>{
+          const st=hs.has(ri)?2:(ls.has(ri)?1:0);
+          const cs=(r||[]).map((v,ci)=>cell(colName(ci)+(ri+1),v,st)).join('');
+          if(cs) x+='<row r="'+(ri+1)+'">'+cs+'</row>';
+        });
+        x+='</sheetData>';
+        return x+'</worksheet>';
+      }
       const H=s.headers, B=s.rows, last=colName(Math.max(H.length-1,0));
       let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="'+NS+'">';
       if(s.freeze!==false) x+='<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
