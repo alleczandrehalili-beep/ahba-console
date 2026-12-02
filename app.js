@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-11-28.1';
+const APP_VERSION='2026-12-02.1';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -4388,7 +4388,7 @@ function taPaint(){
       <input id="taTeamQ" placeholder="Filter team name…" value="${esc(taQuery)}" style="height:32px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:11px;min-width:170px">
     </div>
     <div class="table-wrap"><table><thead><tr>
-      <th>Team · Month</th><th>Crew<br>(most used)</th><th>Installs<br>(completed)</th><th>Completion<br>rate</th><th>Loads<br>dispatched</th><th>Days<br>logged</th><th>Total hours<br>logged</th><th>Avg daily<br>hours</th><th>Hours per<br>install</th><th>Avg work hrs<br>per JO</th><th>Areas covered</th>
+      <th>Team · Month</th><th>Crew<br>(most used)</th><th>Installs<br>(completed)</th><th>Completion<br>rate</th><th>Loads<br>dispatched</th><th title="Natatanging araw na may attendance log O nabigyan ng load — anuman ang completion">Days<br>dispatched</th><th>Total hours<br>logged</th><th>Avg daily<br>hours</th><th>Hours per<br>install</th><th>Avg work hrs<br>per JO</th><th>Areas covered</th>
     </tr></thead><tbody>
       ${section('AHBA TEAMS','🏢',taRows.filter(r=>r.group==='AHBA'))}
       ${section('SUBCONTRACTORS','🤝',taRows.filter(r=>r.group==='SUBCON'))}
@@ -4425,10 +4425,10 @@ async function teamAnalyzeExport(){
     const cr=(inst,disp)=>((+disp||0)>0?Math.round(((+inst||0)/(+disp))*1000)/10:null);   // Completion Rate %
     // Monthly marker (owner 2026-09-28): 51+ PERFORMER · 50 PASSED · 30–49 EVALUATION · <30 FAILED
     const mark=inst=>{ const n=+inst||0; return n>50?'PERFORMER':(n===50?'PASSED':(n>=30?'EVALUATION':'FAILED')); };
-    const mkRow=(t,cw)=>({'GROUP':taIsAhba(t.team)?'AHBA':'SUBCON','TEAM':t.team,'DRIVER':taMode(cw,t.team,'crew_driver'),'INSTALLER 1':taMode(cw,t.team,'crew_tech1'),'INSTALLER 2':taMode(cw,t.team,'crew_tech2'),'LOADS DISPATCHED':t.dispatched,'INSTALLS (COMPLETED)':t.installs,'COMPLETION RATE (%)':cr(t.installs,t.dispatched),'REMARKS':mark(t.installs),'DAYS LOGGED':t.att_days,'TOTAL HOURS LOGGED':t.att_hours,'AVG DAILY HOURS':t.avg_daily_hours,'HOURS PER INSTALL':t.hours_per_install,'AVG WORK HRS PER JO':t.avg_work_hours,'AREAS COVERED':(t.areas||[]).join(', ')});
+    const mkRow=(t,cw)=>({'GROUP':taIsAhba(t.team)?'AHBA':'SUBCON','TEAM':t.team,'DRIVER':taMode(cw,t.team,'crew_driver'),'INSTALLER 1':taMode(cw,t.team,'crew_tech1'),'INSTALLER 2':taMode(cw,t.team,'crew_tech2'),'LOADS DISPATCHED':t.dispatched,'INSTALLS (COMPLETED)':t.installs,'COMPLETION RATE (%)':cr(t.installs,t.dispatched),'REMARKS':mark(t.installs),'DAYS DISPATCHED':t.att_days,'TOTAL HOURS LOGGED':t.att_hours,'AVG DAILY HOURS':t.avg_daily_hours,'HOURS PER INSTALL':t.hours_per_install,'AVG WORK HRS PER JO':t.avg_work_hours,'AREAS COVERED':(t.areas||[]).join(', ')});
     const wb=XLSX.utils.book_new();
     // TOTAL sheet: YTD table sa itaas + PER-QUARTER breakdown sa ilalim (owner 2026-09-28).
-    const TOT_HEADERS=['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2','LOADS DISPATCHED','INSTALLS (COMPLETED)','COMPLETION RATE (%)','DAYS LOGGED','TOTAL HOURS LOGGED','AVG DAILY HOURS','HOURS PER INSTALL','AVG WORK HRS PER JO','AREAS COVERED'];
+    const TOT_HEADERS=['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2','LOADS DISPATCHED','INSTALLS (COMPLETED)','COMPLETION RATE (%)','DAYS DISPATCHED','TOTAL HOURS LOGGED','AVG DAILY HOURS','HOURS PER INSTALL','AVG WORK HRS PER JO','AREAS COVERED'];
     const aggRows=mos=>{
       const tot={};
       mos.forEach(m=>per[m].forEach(t=>{
