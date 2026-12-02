@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-02.3';
+const APP_VERSION='2026-12-02.4';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -4439,9 +4439,11 @@ function taLoadPivotSpec(jobsArr){
     source:DETAIL, sheets:[],
     calc:[{name:'Completion %',formula:"IF('LOAD COUNT'=0,0,'COMPLETED COUNT'/'LOAD COUNT')"}],
     pivots:[
-      {name:'Loads per day',    rowFields:['LOAD DATE'], data:VALS},
-      {name:'Per team · day',   rowFields:['TEAM','LOAD DATE'], subtotal:[0], data:VALS},
-      {name:'Per day · team',   rowFields:['LOAD DATE','TEAM'], subtotal:[0], data:VALS}
+      // Hagdan (owner 2026-12-02): piliin/palawakin ang BUWAN → lalabas ang per-ARAW
+      // sa ibaba → sa loob ng araw ang per-TEAM. Double-click sa kahit anong bilang =
+      // buong detalye ng mga load (Excel drill-through sa cache).
+      {name:'Per month · day · team', rowFields:['MONTH','LOAD DATE','TEAM'], subtotal:[0,1], data:VALS},
+      {name:'Per team · day',         rowFields:['TEAM','LOAD DATE'], subtotal:[0], data:VALS}
     ]};
 }
 async function taExportLoadPivot(startDate,endDate,fname){
@@ -4538,16 +4540,16 @@ async function teamAnalyzeExport(){
     totAoa.push([]);
     totLblRows.add(totAoa.length); totAoa.push([`INSTALLS (COMPLETED) PER MONTH — ${year}`]);
     const mLbls=months.map(m=>taMonthLabel(m).split(' ')[0].toUpperCase());
-    totHdrRows.add(totAoa.length); totAoa.push(['TEAM',...mLbls,'TOTAL']);
+    totHdrRows.add(totAoa.length); totAoa.push(['TEAM','DRIVER','INSTALLER 1','INSTALLER 2',...mLbls,'TOTAL']);
     const instBy={}; months.forEach(m=>per[m].forEach(t=>{ (instBy[t.team]=instBy[t.team]||{})[m]=+t.installs||0; }));
     Object.keys(instBy).map(team=>{
       const rowVals=months.map(m=>(instBy[team]||{})[m]||0);
       return {team,rowVals,tot:rowVals.reduce((a,b)=>a+b,0)};
     }).sort((a,b)=>(b.tot-a.tot)||a.team.localeCompare(b.team))
-      .forEach(r=>totAoa.push([r.team,...r.rowVals,r.tot]));
+      .forEach(r=>totAoa.push([r.team,taMode(allCrew,r.team,'crew_driver'),taMode(allCrew,r.team,'crew_tech1'),taMode(allCrew,r.team,'crew_tech2'),...r.rowVals,r.tot]));
     const colTot=months.map(m=>per[m].reduce((a,t)=>a+(+t.installs||0),0));
     totHdrRows.add(totAoa.length);
-    totAoa.push(['ALL TEAMS',...colTot,colTot.reduce((a,b)=>a+b,0)]);
+    totAoa.push(['ALL TEAMS','','','',...colTot,colTot.reduce((a,b)=>a+b,0)]);
     // Ipinta ang side blocks sa columns P–R (index 15–17), pantay sa simula ng bawat quarter.
     sideBlocks.forEach(b=>{
       b.lines.forEach((ln,i)=>{
