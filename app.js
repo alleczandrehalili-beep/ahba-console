@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-02.7';
+const APP_VERSION='2026-12-02.8';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -4614,9 +4614,8 @@ async function teamAnalyzeExport(){
       const nd=new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate();
       const dayN=Array.from({length:nd},(_,k)=>k+1);
       const cnt={}; det.forEach(j2=>{ const t=j2.team, d=+String(j2.load_date).slice(8,10); (cnt[t]=cnt[t]||{})[d]=(cnt[t][d]||0)+1; });
-      // Parehong pagkakasunod ng table sa itaas (installs desc), tapos ang wala sa RPC rows.
-      const topOrder=per[m].map(t=>t.team);
-      const teamsM=topOrder.filter(t=>cnt[t]).concat(Object.keys(cnt).filter(t=>!topOrder.includes(t)).sort());
+      // Sunod-sunod ang teams (owner 2026-12-02): AHBA_SLI001, AHBA_SLI002, … — team-code order.
+      const teamsM=Object.keys(cnt).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
       if(teamsM.length){
         const lbl=new Array(5+nd).fill(''); lbl[5+Math.floor((nd-1)/2)]='LOADS DISPATCHED';
         XLSX.utils.sheet_add_aoa(ws,[lbl,['GROUP','TEAM','DRIVER','INSTALLER 1','INSTALLER 2',...dayN],
