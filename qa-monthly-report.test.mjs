@@ -14,8 +14,9 @@ const contractors = [
   { sheet_name: 'JHANRENZ', display_name: 'JHANRENZ', org_id: null, kind: 'subcon' },
 ];
 const checklist = [{ id: 1, label: 'Drop wire clamp' }, { id: 2, label: 'Modem placement' }];
-const job = (id, jo, org, completed, extra) => Object.assign({ id, job_order_no: jo, ibass_acct_no: 'A' + jo, subscriber: 'ZZ ' + jo, team: 'T', org_id: org, assigned_org_id: null, load_type: null, status: 'completed', completed_at: completed, deleted_at: null }, extra || {});
-const row = (jo, comp, closed, extra) => Object.assign({ jo_no: jo, acct_no: 'A' + jo, comp, subscriber_name: 'ZZ ' + jo, tran_type: 'MAINLINE APPLICATION', jo_date_closed: closed }, extra || {});
+const acct = jo => ('ZZ00000000000' + String(jo || 'X')).slice(-13);   // 13 characters like a real account number, one per JO
+const job = (id, jo, org, completed, extra) => Object.assign({ id, job_order_no: jo, ibass_acct_no: acct(jo), subscriber: 'ZZ ' + jo, team: 'T', org_id: org, assigned_org_id: null, load_type: null, status: 'completed', completed_at: completed, deleted_at: null }, extra || {});
+const row = (jo, comp, closed, extra) => Object.assign({ jo_no: jo, acct_no: acct(String(jo).trim().toUpperCase()), comp, subscriber_name: 'ZZ ' + jo, tran_type: 'MAINLINE APPLICATION', jo_date_closed: closed }, extra || {});
 const audit = (id, jo, status, extra) => Object.assign({ id, source: 'fieldops', job_id: null, jo_no: jo, status, visit_status: null, assessment: null, inspector: null, assigned_to: null, inspected_at: null, remarks: null, total_violations: 0, reinspection_of: null, rectification_id: null, updated_at: '2026-11-20T00:00:00Z' }, extra || {});
 
 function base() {
@@ -168,4 +169,109 @@ test('filter and export rows', () => {
   assert.equal(R.filter(rep, { q: 'zz r21' }).length, 1);
   const x = R.exportRows(rep.rows)[0];
   for (const k of ['JO NO.', 'ACCOUNT NO.', 'SUBSCRIBER', 'CONTRACTOR', 'IN-HOUSE / SUBCON', 'DATE COMPLETED', 'QA STATUS', 'TOUCHED / UNTOUCHED', 'QA VISIT DATE', 'INSPECTOR', 'REMARKS', 'FINDINGS', 'RECTIFICATION', 'SOURCE', 'FIELDOPS STATUS', 'FLAGS']) assert.ok(k in x, k);
+});
+
+// ===== account number is the key (owner 2026-12-15: "ang pinaka-unique na pwede pagbasehan ay yung account number lang, ang JO ay
+// pwedeng maulit sa magkaibang tao"). One account = one work per month, in-house and subcon. =====
+const byAcct = (rep, a) => rep.rows.filter(r => r.acct === a);
+
+test('account key: a FieldOps work order and a GSheet row of the same account are one work, whatever their JO numbers', () => {
+  const b = base();
+  b.jobs.push(job('WO-30', null, ORG.AHBA, '2026-11-20T03:00:00Z', { ibass_acct_no: '1878000000030', subscriber: 'ZZ THIRTY' }));   // no JO number in FieldOps
+  b.sheetRows.push(row('R30', 'AHBA', '2026-11-21', { acct_no: '1878-0000-00030' }));                                                // same account, typed with dashes
+  const rep = R.build(b), rows = byAcct(rep, '1878000000030');
+  assert.equal(rows.length, 1);
+  assert.equal(rep.totals.all.total, 15, '14 + one work, not two');
+  const r = rows[0];
+  assert.equal(r.source, 'both'); assert.equal(r.jo, 'R30'); assert.equal(r.kind, 'inhouse'); assert.equal(r.merged, 2);
+  assert.equal(r.completed, '2026-11-20', 'the FieldOps date is the date of the work');
+  assert.equal(r.subscriber, 'ZZ THIRTY');
+  assert.ok(r.flags.some(f => /^Pinagsama/.test(f)));
+  assert.equal(r.flags.some(f => /Walang JO/.test(f)), false, 'the GSheet row supplies the JO number');
+  assert.equal(rep.match.both.inhouse, 2);
+  assert.equal(rep.checks.find(c => c.id === 'merged').value, 1);
+  assert.equal(rep.checks.find(c => c.id === 'merged').ok, true, 'merging is by design, never a warning');
+});
+
+test('account key: mainline + VAS of one account is one work; the QA status with an actual update wins and the heavier result leads', () => {
+  const b = base();
+  b.sheetRows.push(row('L3', 'J2', '2026-11-08', { acct_no: acct('R3'), tran_type: 'APPLICATION FOR VAS' }));
+  let rep = R.build(b), r = byAcct(rep, acct('R3'))[0];
+  assert.equal(byAcct(rep, acct('R3')).length, 1);
+  assert.equal(rep.totals.all.total, 14); assert.equal(rep.totals.subcon.total, 11);
+  assert.equal(r.jo, 'R3 + L3'); assert.equal(r.source, 'both'); assert.equal(r.completed, '2026-11-07');
+  assert.equal(r.category, R.CATEGORY.SUBSTANDARD, 'touched beats the VAS line that has no audit');
+  assert.equal(rep.contractors.find(c => c.name === 'J2').total, 2);
+  // the VAS line gets its own audit, inspected later and found good: substandard still leads, the latest update is shown beside it
+  b.audits.push(audit('QA-L3', 'L3', 'done', { source: 'sheet', visit_status: 'VISITED', assessment: 'GOOD', inspector: 'AHBA_QA05', inspected_at: '2026-11-25T05:30:00Z' }));
+  b.items.push({ audit_id: 'QA-L3', item_id: 1, result: 'pass', remark: null });
+  rep = R.build(b); r = byAcct(rep, acct('R3'))[0];
+  assert.equal(r.category, R.CATEGORY.SUBSTANDARD); assert.equal(r.auditId, 'QA-3'); assert.equal(r.inspector, 'AHBA_QA02');
+  assert.ok(r.findings.some(f => /Drop wire clamp/.test(f)));
+  assert.match(r.rectification, /hindi pa naaayos/i);
+  assert.equal(r.lastUpdateText, R.CATEGORY.STANDARD); assert.equal(r.lastUpdate, '2026-11-25 13:30'); assert.equal(r.lastUpdateBy, 'AHBA_QA05');
+  assert.equal(rep.totals.all.touched, 5);
+});
+
+test('account key: one account is one work per month however far apart the dates are (owner: B)', () => {
+  const b = base();
+  b.sheetRows.push(row('R50', 'JHANRENZ', '2026-11-28', { acct_no: '1878000000050' }), row('R51', 'JHANRENZ', '2026-11-02', { acct_no: '1878000000050' }));
+  const rep = R.build(b), rows = byAcct(rep, '1878000000050');
+  assert.equal(rows.length, 1); assert.equal(rows[0].source, 'gsheet'); assert.equal(rows[0].completed, '2026-11-02', 'earliest GSheet date');
+  assert.equal(rows[0].jo, 'R51 + R50'); assert.equal(rep.totals.all.total, 15);
+});
+
+test('account key: a blank or too-short account number is never used to merge — the JO number is used and the row is flagged', () => {
+  const b = base();
+  b.jobs.push(job('WO-40', 'R40', ORG.AHBA, '2026-11-20T03:00:00Z', { ibass_acct_no: '' }), job('WO-41', 'R41', ORG.AHBA, '2026-11-20T03:00:00Z', { ibass_acct_no: '123456' }), job('WO-42', 'R42', ORG.AHBA, '2026-11-21T03:00:00Z', { ibass_acct_no: '123456' }));
+  const rep = R.build(b);
+  assert.equal(rep.totals.all.total, 17);
+  for (const jo of ['R40', 'R41', 'R42']) assert.ok(byJo(rep, jo).flags.some(f => /^Walang maaasahang account/.test(f)), jo);
+  const c = rep.checks.find(x => x.id === 'no_acct'); assert.equal(c.value, 3); assert.equal(c.ok, false);
+  assert.equal(R.filter(rep, { flag: '^Walang maaasahang account' }).length, 3);
+  // a placeholder in FieldOps but a real account on the GSheet row of the same JO: the real one is the key
+  const b2 = base(); b2.jobs.find(j => j.id === 'WO-1').ibass_acct_no = '123456';
+  const r1 = byJo(R.build(b2), 'R1');
+  assert.equal(r1.acct, acct('R1')); assert.equal(r1.flags.some(f => /account/i.test(f)), false);
+});
+
+test('account key: the same JO number on two different accounts is two works, and such a JO never moves a GSheet row to another month', () => {
+  const b = base();
+  b.sheetRows.push(row('R2', 'AHBA', '2026-11-06', { acct_no: '1878000009999', subscriber_name: 'ZZ IBANG TAO' }));   // R2 in FieldOps is another account
+  let rep = R.build(b);
+  assert.equal(rep.totals.all.total, 15);
+  const two = rep.rows.filter(r => r.jo === 'R2');
+  assert.equal(two.length, 2); assert.deepEqual(two.map(r => r.source).sort(), ['fieldops', 'gsheet']);
+  for (const r of two) assert.ok(r.flags.some(f => /^Parehong JO number/.test(f)));
+  assert.equal(rep.checks.find(c => c.id === 'jo_conflict').value, 2);
+  assert.equal(two.find(r => r.source === 'fieldops').auditId, null, 'an audit known only by the shared JO number is not assumed to be the FieldOps account');
+  const b2 = base(); b2.jobsByJo.find(j => j.id === 'WO-23').ibass_acct_no = '1878000008888';   // October job with the same JO but another account
+  rep = R.build(b2);
+  assert.ok(byJo(rep, 'R23'), 'counted in November: the October job is somebody else');
+  assert.equal(rep.excluded.length, 0);
+});
+
+test('account key: FieldOps decides the contractor when the same account is in-house in one source and subcon in the other', () => {
+  const b = base();
+  b.jobs.push(job('WO-60', 'R60', ORG.J2, '2026-11-20T03:00:00Z', { ibass_acct_no: '1878000000060' }));
+  b.sheetRows.push(row('L60', 'AHBA', '2026-11-20', { acct_no: '1878000000060' }));
+  const r = byAcct(R.build(b), '1878000000060');
+  assert.equal(r.length, 1); assert.equal(r[0].kind, 'subcon'); assert.equal(r[0].contractor, 'J2');
+  assert.ok(r[0].flags.some(f => /^In-house at subcon/.test(f)));
+});
+
+test('latest QA update: what, when (Manila) and who — inspection, assignment, rectification; nothing when QA has not acted', () => {
+  const b = base();
+  let rep = R.build(b);
+  assert.equal(byJo(rep, 'R1').lastUpdateText, R.CATEGORY.STANDARD); assert.equal(byJo(rep, 'R1').lastUpdate, '2026-11-21 10:00'); assert.equal(byJo(rep, 'R1').lastUpdateBy, 'AHBA_QA01');
+  assert.match(byJo(rep, 'R9').lastUpdateText, /assign/i); assert.equal(byJo(rep, 'R9').lastUpdate, '2026-11-20 08:00'); assert.equal(byJo(rep, 'R9').lastUpdateBy, 'AHBA_QA03');
+  assert.equal(byJo(rep, 'R2').lastUpdate, null, 'pool: no QA update yet'); assert.equal(byJo(rep, 'R21').lastUpdate, null);
+  assert.equal(byJo(rep, 'R3').lastUpdateText, R.CATEGORY.SUBSTANDARD, 'an open rectification is not a newer update than the inspection');
+  b.rectifications[0] = Object.assign({}, b.rectifications[0], { status: 'RECTIFIED', updated_at: '2026-12-02T01:00:00Z' });
+  rep = R.build(b);
+  assert.match(byJo(rep, 'R3').lastUpdateText, /naayos na/i); assert.equal(byJo(rep, 'R3').lastUpdate, '2026-12-02 09:00');
+  assert.equal(byJo(rep, 'R3').category, R.CATEGORY.SUBSTANDARD, 'the QA status itself does not change');
+  const x = R.exportRows(rep.rows).find(o => o['JO NO.'] === 'R3');
+  for (const k of ['BILANG NG JO', 'HULING UPDATE NG QA', 'PETSA NG HULING UPDATE', 'NAG-UPDATE']) assert.ok(k in x, k);
+  assert.equal(x['PETSA NG HULING UPDATE'], '2026-12-02 09:00');
 });

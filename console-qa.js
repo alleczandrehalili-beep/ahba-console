@@ -749,17 +749,17 @@
       if (asof) asof.innerHTML = 'As of ' + esc(fmtWhen(rep.asOf)) + ' · GSheet synced ' + esc(rep.lastSyncAt ? fmtWhen(rep.lastSyncAt) : '—') + '<span class="cq-mr-badge ' + (rep.ok ? 'ok' : 'warn') + '">' + (rep.ok ? '✓ Pasado ang lahat ng check' : '⚠ May dapat tingnan') + '</span>';
       var pct = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '—'; };
       var kinds = [['all', 'Lahat', null], ['inhouse', 'In-house', 'inhouse'], ['subcon', 'Subcon', 'subcon']];
-      var totals = '<div class="cq-sec">Total na gawa — ' + esc(mn) + ' <span class="cq-age">(lahat ng work order maliban sa SLR)</span></div><table class="cq-mr-t"><thead><tr><th></th><th>Total na gawa</th><th class="g1">Touched</th><th class="g2">Untouched</th><th>% touched</th></tr></thead><tbody>' +
+      var totals = '<div class="cq-sec">Total na gawa — ' + esc(mn) + ' <span class="cq-age">(isang account = isang gawa; hindi kasama ang SLR)</span></div><table class="cq-mr-t"><thead><tr><th></th><th>Total na gawa</th><th class="g1">Touched</th><th class="g2">Untouched</th><th>% touched</th></tr></thead><tbody>' +
         kinds.map(function (k) { var b = T[k[0]], f = k[2] ? { kind: k[2] } : {}; return '<tr><td><b>' + k[1] + '</b></td><td>' + mrLink(b.total, f, k[1] + ' — lahat ng JO') + '</td><td>' + mrLink(b.touched, Object.assign({ group: 'touched' }, f), k[1] + ' — Touched') + '</td><td>' + mrLink(b.untouched, Object.assign({ group: 'untouched' }, f), k[1] + ' — Untouched') + '</td><td>' + pct(b.touched, b.total) + '</td></tr>'; }).join('') + '</tbody></table>';
       var srcs = [['both', 'Nasa FieldOps at GSheet'], ['fieldops', 'FieldOps lang'], ['gsheet', 'GSheet lang']];
-      var match = '<div class="cq-sec">Counter-check — FieldOps laban sa GSheet <span class="cq-age">(ayon sa JO number)</span></div><table class="cq-mr-t"><thead><tr><th></th><th>In-house</th><th>Subcon</th><th>Total</th></tr></thead><tbody>' +
+      var match = '<div class="cq-sec">Counter-check — FieldOps laban sa GSheet <span class="cq-age">(ayon sa account number)</span></div><table class="cq-mr-t"><thead><tr><th></th><th>In-house</th><th>Subcon</th><th>Total</th></tr></thead><tbody>' +
         srcs.map(function (s) { var m = rep.match[s[0]]; return '<tr><td><b>' + s[1] + '</b></td><td>' + mrLink(m.inhouse, { source: s[0], kind: 'inhouse' }, s[1] + ' — In-house') + '</td><td>' + mrLink(m.subcon, { source: s[0], kind: 'subcon' }, s[1] + ' — Subcon') + '</td><td>' + mrLink(m.total, { source: s[0] }, s[1]) + '</td></tr>'; }).join('') +
         '<tr class="cq-mr-sum"><td>Total (walang doble)</td><td>' + mrNum(T.inhouse.total) + '</td><td>' + mrNum(T.subcon.total) + '</td><td>' + mrNum(T.all.total) + '</td></tr></tbody></table>';
       var catsT = '<div class="cq-sec">QA status bawat contractor</div><div style="overflow:auto"><table class="cq-mr-t"><thead><tr><th rowspan="2">Contractor</th><th rowspan="2">Total</th><th colspan="4" class="g1">TOUCHED</th><th colspan="4" class="g2">UNTOUCHED</th></tr><tr>' +
         cats.map(function (c, i) { return '<th class="' + (i < 4 ? 'g1' : 'g2') + '">' + esc(mrShort(c)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
         rep.contractors.map(function (c) { return '<tr' + (c.kind === 'inhouse' ? ' style="background:#f4f7f5"' : '') + '><td><b>' + esc(c.name) + '</b><div class="cq-age">' + (c.kind === 'inhouse' ? 'in-house' : 'subcon') + '</div></td><td>' + mrLink(c.total, { contractorKey: c.key }, c.name + ' — lahat ng JO') + '</td>' + cats.map(function (k) { return '<td>' + mrLink(c.cats[k], { contractorKey: c.key, category: k }, c.name + ' — ' + k) + '</td>'; }).join('') + '</tr>'; }).join('') +
         '<tr class="cq-mr-sum"><td>Lahat</td><td>' + mrLink(T.all.total, {}, 'Lahat ng JO') + '</td>' + cats.map(function (k) { return '<td>' + mrLink(T.all.cats[k], { category: k }, k) + '</td>'; }).join('') + '</tr></tbody></table></div>';
-      var flagOf = { date_differs: '^Date differs', cancelled: '^Completed per GSheet but', no_jo: 'Walang JO' };
+      var flagOf = { date_differs: '^Date differs', cancelled: '^Completed per GSheet but', no_jo: 'Walang JO', merged: '^Pinagsama', no_acct: '^Walang maaasahang account', jo_conflict: '^Parehong JO number' };
       var checks = '<div class="cq-sec">Accuracy check</div>' + (S.mr.syncNote ? '<div class="cq-mr-chk">ℹ ' + esc(S.mr.syncNote) + '</div>' : '') +
         (S.mr.sheetReadable === false ? '<div class="cq-banner">⚠ Hindi nababasa ng account na ito ang GSheet data (QA Head lang) — FieldOps lang ang nabilang.</div>' : '') +
         rep.checks.map(function (c) {
@@ -771,7 +771,7 @@
       out.querySelectorAll('[data-mrx]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); S.mr.filter = { excluded: true, title: 'GSheet row na sa ibang buwan nabilang' }; mrList(true); }; });
       if (S.mr.filter) mrList(false);
     }
-    // Drill-down: the JOs behind the clicked number, with the QA update of each (nine columns — owner 2026-12-15).
+    // Drill-down: the works behind the clicked number — one row per account — with the QA status and the latest QA update of each (owner 2026-12-15).
     function mrList(scroll) {
       var MR = root.QaMonthlyReport, rep = S.mr.report, box = $('#mr_list'), sel = S.mr.filter; if (!box || !rep || !sel) return;
       if (sel.excluded) {
@@ -783,11 +783,12 @@
       }
       var all = MR.filter(rep, sel.f), rows = S.mr.q ? MR.filter(rep, Object.assign({}, sel.f, { q: S.mr.q })) : all, CAP = 300;
       box.innerHTML = '<div class="cq-bar" style="margin-top:14px"><b>' + esc(sel.title) + '</b><span class="cq-age">' + mrNum(rows.length) + (S.mr.q ? ' of ' + mrNum(all.length) : '') + ' JO</span><input id="mr_q" type="search" placeholder="Search JO / account / subscriber / inspector" value="' + esc(S.mr.q) + '" style="min-width:260px"><button class="cq-btn ghost" id="mr_lx">Export this list</button><button class="cq-btn ghost" id="mr_lc">Close list</button></div>' +
-        (rows.length ? '<div style="overflow:auto"><table><thead><tr><th>JO no. / Account</th><th>Subscriber</th><th>Team / Contractor</th><th>Date completed</th><th>QA status</th><th>QA visit / Inspector</th><th>Remarks</th><th>Findings</th><th>Rectification</th></tr></thead><tbody>' +
+        (rows.length ? '<div style="overflow:auto"><table><thead><tr><th>JO no. / Account</th><th>Subscriber</th><th>Team / Contractor</th><th>Date completed</th><th>QA status</th><th>QA visit / Inspector</th><th>Huling update ng QA</th><th>Remarks</th><th>Findings</th><th>Rectification</th></tr></thead><tbody>' +
           rows.slice(0, CAP).map(function (r) {
             return '<tr><td><b>' + esc(r.jo || '—') + '</b><div class="cq-age">' + esc(r.acct || '') + '</div>' + (r.flags.length ? '<div class="cq-age late">' + esc(r.flags.join(' · ')) + '</div>' : '') + '</td><td>' + esc(r.subscriber || '—') + '</td>' +
               '<td>' + esc(r.contractor) + '<div class="cq-age">' + (r.kind === 'inhouse' ? 'in-house' : 'subcon') + (r.team ? ' · ' + esc(r.team) : '') + ' · ' + esc(MR.SOURCE_TEXT[r.source]) + (r.source === 'gsheet' ? ' (FieldOps: ' + esc(r.fieldopsStatus) + ')' : '') + '</div></td>' +
               '<td>' + esc(r.completed || '—') + '</td><td><span class="cq-pill ' + (r.group === 'touched' ? 'done' : 'queued') + '">' + esc(r.category) + '</span></td><td>' + esc(r.visitDate || '—') + '<div class="cq-age">' + esc(r.inspector || '') + '</div></td>' +
+              '<td>' + (r.lastUpdate ? esc(r.lastUpdateText || '') + '<div class="cq-age">' + esc(r.lastUpdate) + (r.lastUpdateBy ? ' · ' + esc(r.lastUpdateBy) : '') + '</div>' : '—') + '</td>' +
               '<td>' + esc(r.remarks || '—') + '</td><td>' + (r.findings.length ? r.findings.map(esc).join('<br>') : '—') + '</td><td>' + esc(r.rectification || '—') + '</td></tr>';
           }).join('') + '</tbody></table></div>' + (rows.length > CAP ? '<div class="cq-age" style="margin:6px 0">Ipinapakita ang unang ' + CAP + ' sa ' + mrNum(rows.length) + ' — gamitin ang search, o i-export ang listahan para makita ang lahat.</div>' : '') : '<div class="cq-empty">Walang JO sa listahang ito.</div>');
       var q = $('#mr_q'); if (q) q.oninput = function () { S.mr.q = this.value; var pos = this.selectionStart; mrList(false); var n = $('#mr_q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { } } };

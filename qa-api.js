@@ -197,7 +197,7 @@
           return Promise.all([
             inChunks(function (part) { return qa().from('audit_items').select('audit_id,item_id,result,remark').in('audit_id', part).limit(20000); }, doneIds),
             inChunks(function (part) { return qa().from('audit_violations').select('audit_id,code,description,remark').in('audit_id', part).limit(20000); }, doneIds),
-            inChunks(function (part) { return qa().from('rectifications').select('id,audit_id,status,close_reason,rectified_at,deadline,deleted_at').in('audit_id', part); }, doneIds).catch(function () { return []; })
+            inChunks(function (part) { return qa().from('rectifications').select('id,audit_id,status,close_reason,rectified_at,closed_at,closed_by,updated_at,deadline,deleted_at').in('audit_id', part); }, doneIds).catch(function () { return []; })
           ]);
         }).then(function (r) {
           d.items = r[0]; d.violations = r[1]; d.rectifications = r[2]; delete d._keys; delete d._noJoIds;
