@@ -891,20 +891,32 @@
     const colName=i=>{ let s='',n=i; for(;;){ s=String.fromCharCode(65+n%26)+s; n=Math.floor(n/26)-1; if(n<0) break; } return s; };
 
     const STYLES='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-      +'<styleSheet xmlns="'+NS+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
-      +'<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>'
-      +'<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-      +'<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>'
+      +'<styleSheet xmlns="'+NS+'"><fonts count="6"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
+      +'<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
+      +'<font><b/><sz val="11"/><color rgb="FF006100"/><name val="Calibri"/><family val="2"/></font>'
+      +'<font><b/><sz val="11"/><color rgb="FF1F4E79"/><name val="Calibri"/><family val="2"/></font>'
+      +'<font><b/><sz val="11"/><color rgb="FF9C6500"/><name val="Calibri"/><family val="2"/></font>'
+      +'<font><b/><sz val="11"/><color rgb="FF9C0006"/><name val="Calibri"/><family val="2"/></font></fonts>'
+      +'<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+      +'<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill>'
+      +'<fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/><bgColor indexed="64"/></patternFill></fill>'
+      +'<fill><patternFill patternType="solid"><fgColor rgb="FFBDD7EE"/><bgColor indexed="64"/></patternFill></fill>'
+      +'<fill><patternFill patternType="solid"><fgColor rgb="FFFFEB9C"/><bgColor indexed="64"/></patternFill></fill>'
+      +'<fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/><bgColor indexed="64"/></patternFill></fill></fills>'
       +'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
       +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      +'<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      +'<cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
       +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
-      +'<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
+      +'<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+      +'<xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+      +'<xf numFmtId="0" fontId="3" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+      +'<xf numFmtId="0" fontId="4" fillId="5" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+      +'<xf numFmtId="0" fontId="5" fillId="6" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
       +'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
     function cell(ref,v,bold){
       if(v===''||v===null||v===undefined) return '';
-      const s=bold?(' s="'+(bold===2?2:1)+'"'):'';
+      const s=bold?(' s="'+(bold===true?1:+bold)+'"'):'';
       if(typeof v==='number'&&isFinite(v)) return '<c r="'+ref+'"'+s+'><v>'+v+'</v></c>';
       return '<c r="'+ref+'"'+s+' t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>';
     }
@@ -916,9 +928,11 @@
         let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="'+NS+'">';
         if(s.cols&&s.cols.length) x+='<cols>'+s.cols.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols>';
         x+='<sheetData>';
+        const RS={PERFORMER:3,PASSED:4,EVALUATION:5,FAILED:6};   // s.remCol = column ng may-kulay na REMARKS marker
         B.forEach((r,ri)=>{
           const st=hs.has(ri)?2:(ls.has(ri)?1:0);
-          const cs=(r||[]).map((v,ci)=>cell(colName(ci)+(ri+1),v,st)).join('');
+          const cs=(r||[]).map((v,ci)=>cell(colName(ci)+(ri+1),v,
+            (!st&&s.remCol!=null&&ci===s.remCol&&RS[v])?RS[v]:st)).join('');
           if(cs) x+='<row r="'+(ri+1)+'">'+cs+'</row>';
         });
         x+='</sheetData>';
@@ -1118,9 +1132,13 @@
     F['[Content_Types].xml']=ct+'</Types>';
     F['_rels/.rels']=rels([['rId1','officeDocument','xl/workbook.xml']]);
     F['xl/styles.xml']=STYLES;
+    /* plainFirst (owner 2026-12-15): ipakita MUNA ang report sheets, tapos ang pivot(s),
+       at ang raw cache sa PINAKADULO — parehong files, display order lang sa workbook.xml. */
+    let dispNames=names.map((n,i)=>({n,i}));
+    if(spec.plainFirst){ const np=spec.pivots.length; dispNames=dispNames.slice(np+1).concat(dispNames.slice(0,np)).concat([dispNames[np]]); }
     F['xl/workbook.xml']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="'+NS+'" xmlns:r="'+RNS+'">'
       +'<bookViews><workbookView activeTab="0"/></bookViews><sheets>'
-      +names.map((n,i)=>'<sheet name="'+esc(n)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')
+      +dispNames.map((d,k)=>'<sheet name="'+esc(d.n)+'" sheetId="'+(k+1)+'" r:id="rId'+(d.i+1)+'"/>').join('')
       +'</sheets><calcPr calcId="191029"/><pivotCaches><pivotCache cacheId="1" r:id="rIdPC1"/></pivotCaches></workbook>';
     F['xl/_rels/workbook.xml.rels']=rels(
       names.map((_n,i)=>['rId'+(i+1),'worksheet','worksheets/sheet'+(i+1)+'.xml'])
