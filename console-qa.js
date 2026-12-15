@@ -44,11 +44,16 @@
   function rpill(s) { return '<span class="cq-pill r-' + esc(String(s || '').replace(/[^A-Z]/g, '')) + '">' + esc(s || '') + '</span>'; }
   function peso(n) { return '₱' + Number(n || 0).toLocaleString('en-PH'); }
 
+  // Monthly QA report (Reports tab) — owner 2026-12-15
+  var MR_CSS = '.cq-mr-steps{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}.cq-mr-step{font-size:11px;padding:4px 9px;border-radius:9px;background:#eef2ec;color:#71817d}.cq-mr-step.on{background:#fff3d6;color:#9a6200;font-weight:800}.cq-mr-step.done{background:#dff5ea;color:#107b5e}' +
+    '.cq-mr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-bottom:4px}.cq-mr-n{font-weight:800;color:#107b5e;text-decoration:none;border-bottom:1px dashed #9fd3bf}.cq-mr-n:hover{color:#0a5c46}.cq-mr-0{color:#b3bdb9}' +
+    '.cq-mr-badge{display:inline-block;font-size:11px;font-weight:800;padding:3px 9px;border-radius:9px;margin-left:8px}.cq-mr-badge.ok{background:#dff5ea;color:#107b5e}.cq-mr-badge.warn{background:#fff3d6;color:#9a6200}' +
+    '.cq-mr-chk{font-size:12px;margin:4px 0}.cq-mr-t th.g1{background:#eaf6f0}.cq-mr-t th.g2{background:#fbf1e6}.cq-mr-t td,.cq-mr-t th{text-align:center}.cq-mr-t td:first-child,.cq-mr-t th:first-child{text-align:left}.cq-mr-sum td{background:#f4f7f5;font-weight:800}';
   function mount(rootEl, o) {
     var api = o.api, user = o.user || {}, deps = o.deps || {}, canEdit = deps.canEdit !== false, L = deps.L || root.L;
     var toast = deps.toast || function (m) { console.log('[cq]', m); };
     var S = { tab: 'queue', cfg: null, inspectors: [], sel: {}, filter: { status: ['queued'], page: 1 }, boardDate: today(), bl: {}, board: { rows: [], backlog: [], total: 0 }, drag: null, laneT: null, map: null, layer: null, unsub: null, unsubN: null, submittedToday: 0, results: { page: 1 }, report: { from: addDays(today(), -6), to: today() }, rect: { status: ['FOR RECTIFICATION', 'FOR RE-INSPECTION'], page: 1 } };
-    if (!document.getElementById('cqCss')) { var st = document.createElement('style'); st.id = 'cqCss'; st.textContent = CSS; document.head.appendChild(st); }
+    if (!document.getElementById('cqCss')) { var st = document.createElement('style'); st.id = 'cqCss'; st.textContent = CSS + MR_CSS; document.head.appendChild(st); }
     rootEl.innerHTML = '<div class="cq"><div id="cqBanner"></div><div class="cq-tabs">' + [['queue', 'Queue'], ['board', 'Dispatch'], ['results', 'Results'], ['rect', 'Rectifications'], ['reports', 'Reports'], ['settings', 'Settings']].map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (t[0] === 'queue' ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div><div id="cqBody"></div></div><div id="cqModal"></div>';
     var $ = function (s) { return rootEl.querySelector(s); };
     rootEl.querySelectorAll('.cq-tabs button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.tab; rootEl.querySelectorAll('.cq-tabs button').forEach(function (x) { x.classList.toggle('on', x === b); }); render(); }; });
@@ -590,7 +595,8 @@
       var toXlsx = deps.ensureXLSX ? deps.ensureXLSX().then(function () { var ws = root.XLSX.utils.json_to_sheet(rows); var wb = root.XLSX.utils.book_new(); root.XLSX.utils.book_append_sheet(wb, ws, 'QA'); root.XLSX.writeFile(wb, name + '.xlsx'); }) : Promise.reject();
       toXlsx.catch(function () { dl(name + '.csv', cols.join(',') + '\n' + rows.map(function (r) { return cols.map(function (c) { return '"' + String(r[c] == null ? '' : r[c]).replace(/"/g, '""') + '"'; }).join(','); }).join('\n')); });
     }
-    function renderReports() {
+    // LEGACY (kept, not referenced since 2026-12-15): Daily / Weekly review / Monthly scorecard. TABS.reports now points at the monthly QA report below.
+    function renderLegacyReports() {
       var rp = S.report;
       $('#cqBody').innerHTML = '<div class="cq-bar"><b>Daily</b><label>Date <input type="date" id="rp_day" value="' + today() + '"></label><button class="cq-btn ghost" id="rp_dayShow">Show</button><button class="cq-btn ghost" id="rp_dayX">Export day</button><button class="cq-btn ghost" id="rp_dayPrint">Print all forms</button></div><div id="rp_dayT"></div>' +
         '<div class="cq-bar" style="margin-top:16px"><b>Weekly review</b><label>From <input type="date" id="rp_from" value="' + esc(rp.from) + '"></label><label>to <input type="date" id="rp_to" value="' + esc(rp.to) + '"></label><button class="cq-btn ghost" id="rp_prevW">‹ week</button><button class="cq-btn ghost" id="rp_nextW">week ›</button><button class="cq-btn" id="rp_run">Run</button><button class="cq-btn ghost" id="rp_x">Export (SUMMARY PER CON)</button></div><div id="rp_week"></div>' +
@@ -684,6 +690,126 @@
     }
 
     // ---------------- SETTINGS ----------------
+    // ===== Reports = monthly QA report (owner 2026-12-15). Total work of the month (FieldOps counter-checked against the GSheet) and
+    // how much of it QA has touched; every rule lives in qa-monthly-report.js. It replaces Daily / Weekly / Monthly scorecard on screen —
+    // those renderers stay above as renderLegacyReports(), unreferenced, so they can be brought back. =====
+    function mrShort(c) { return String(c).replace(' Installation', '').replace(' No People Around', ' NPA'); }
+    function mrNum(n) { return Number(n || 0).toLocaleString('en-PH'); }
+    function mrLink(n, f, title) { return n ? '<a href="#" class="cq-mr-n" data-mrf="' + esc(JSON.stringify(f)) + '" data-mrt="' + esc(title) + '">' + mrNum(n) + '</a>' : '<span class="cq-mr-0">0</span>'; }
+    function mrMonthName(m) { return new Date(m + '-01T00:00:00+08:00').toLocaleString('en-PH', { month: 'long', year: 'numeric', timeZone: 'Asia/Manila' }); }
+    function renderReports() {
+      var MR = root.QaMonthlyReport;
+      if (!MR || !api.monthlyReportData) { $('#cqBody').innerHTML = '<div class="cq-empty">Monthly report module not loaded — reload the page.</div>'; return; }
+      S.mr = S.mr || { month: today().slice(0, 7), report: null, filter: null, q: '', syncNote: '', seq: 0 };
+      $('#cqBody').innerHTML = '<div class="cq-bar"><b>Monthly QA report</b><label>Month <input type="month" id="mr_month" value="' + esc(S.mr.month) + '" max="' + today().slice(0, 7) + '"></label>' +
+        '<button class="cq-btn" id="mr_refresh">⟳ Refresh</button><button class="cq-btn ghost" id="mr_x">Export Excel</button><span class="cq-age" id="mr_asof"></span></div>' +
+        '<div id="mr_steps" class="cq-mr-steps"></div><div id="mr_out"><div class="cq-empty">Loading…</div></div>';
+      $('#mr_month').onchange = function () { S.mr.month = this.value || today().slice(0, 7); S.mr.filter = null; S.mr.q = ''; mrLoad(false); };
+      $('#mr_refresh').onclick = function () { mrLoad(true); };
+      $('#mr_x').onclick = mrExport;
+      if (S.mr.report && S.mr.report.month === S.mr.month) mrPaint(); else mrLoad(false);
+    }
+    function mrSteps(on) {   // on: 1 | 2 | 3 | 0 (hide)
+      var el = $('#mr_steps'); if (!el) return;
+      var names = ['1 · I-sync ang GSheet', '2 · I-reload ang FieldOps, GSheet at QA records', '3 · Accuracy check'];
+      el.innerHTML = on ? names.map(function (n, i) { return '<span class="cq-mr-step ' + (i + 1 < on ? 'done' : i + 1 === on ? 'on' : '') + '">' + n + (i + 1 === on ? '…' : '') + '</span>'; }).join('') : '';
+    }
+    // withSync = the Refresh button: (1) pull the GSheet now, (2) reload everything from the database, (3) recompute + accuracy checks.
+    // Opening the tab / changing the month runs (2) and (3) only. A sync that cannot run never blocks the report — it is said on screen.
+    function mrLoad(withSync) {
+      var MR = root.QaMonthlyReport, month = S.mr.month, seq = ++S.mr.seq;
+      var btn = $('#mr_refresh'); if (btn) { btn.disabled = true; btn.textContent = 'Refreshing…'; }
+      var done = function () { var b = $('#mr_refresh'); if (b) { b.disabled = false; b.textContent = '⟳ Refresh'; } };
+      var p = Promise.resolve(); S.mr.syncNote = '';
+      if (withSync) {
+        mrSteps(1);
+        var recent = (month + '-01') >= addDays(today(), -55);   // inside the sheet script's 60-day tail window; older months need the full re-scan
+        p = (canEdit && api.syncNow ? api.syncNow(recent ? 'tail' : 'full') : Promise.reject(new Error('view only')))
+          .then(function (r) { S.mr.syncNote = 'Na-sync ang GSheet ngayon: ' + ((r && r.sent) || 0) + ' rows.'; })
+          .catch(function (e) {
+            var m = (e && e.message) || String(e);
+            S.mr.syncNote = 'Hindi na-sync ngayon ang GSheet (' + (m.indexOf('QA_SHEET_WEBAPP_URL') >= 0 ? 'hindi pa naka-set ang QA_SHEET_WEBAPP_URL' : /busy/i.test(m) ? 'may tumatakbong sync' : m) + ') — ang gamit ay ang huling kusang sync.';
+          });
+      }
+      p.then(function () { if (seq !== S.mr.seq) return null; mrSteps(2); return api.monthlyReportData(month); })
+        .then(function (d) {
+          if (!d || seq !== S.mr.seq) return;
+          mrSteps(3);
+          d.contractors = (S.cfg && S.cfg.contractors) || []; d.checklist = (S.cfg && S.cfg.checklist) || []; d.now = new Date().toISOString();
+          S.mr.sheetReadable = d.sheetReadable !== false; S.mr.report = MR.build(d);
+          mrSteps(0); mrPaint(); done();
+          if (withSync) toast(S.mr.report.ok ? 'Report refreshed — pasado ang lahat ng check' : 'Report refreshed — may dapat tingnan sa accuracy check');
+        })
+        .catch(function (e) { if (seq !== S.mr.seq) return; mrSteps(0); var o = $('#mr_out'); if (o) o.innerHTML = '<div class="cq-empty">Hindi na-load ang report: ' + esc((e && e.message) || String(e)) + '</div>'; done(); });
+    }
+    function mrPaint() {
+      var rep = S.mr.report, out = $('#mr_out'); if (!rep || !out) return;
+      var T = rep.totals, mn = mrMonthName(rep.month), cats = rep.categories;
+      var asof = $('#mr_asof');
+      if (asof) asof.innerHTML = 'As of ' + esc(fmtWhen(rep.asOf)) + ' · GSheet synced ' + esc(rep.lastSyncAt ? fmtWhen(rep.lastSyncAt) : '—') + '<span class="cq-mr-badge ' + (rep.ok ? 'ok' : 'warn') + '">' + (rep.ok ? '✓ Pasado ang lahat ng check' : '⚠ May dapat tingnan') + '</span>';
+      var pct = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '—'; };
+      var kinds = [['all', 'Lahat', null], ['inhouse', 'In-house', 'inhouse'], ['subcon', 'Subcon', 'subcon']];
+      var totals = '<div class="cq-sec">Total na gawa — ' + esc(mn) + ' <span class="cq-age">(lahat ng work order maliban sa SLR)</span></div><table class="cq-mr-t"><thead><tr><th></th><th>Total na gawa</th><th class="g1">Touched</th><th class="g2">Untouched</th><th>% touched</th></tr></thead><tbody>' +
+        kinds.map(function (k) { var b = T[k[0]], f = k[2] ? { kind: k[2] } : {}; return '<tr><td><b>' + k[1] + '</b></td><td>' + mrLink(b.total, f, k[1] + ' — lahat ng JO') + '</td><td>' + mrLink(b.touched, Object.assign({ group: 'touched' }, f), k[1] + ' — Touched') + '</td><td>' + mrLink(b.untouched, Object.assign({ group: 'untouched' }, f), k[1] + ' — Untouched') + '</td><td>' + pct(b.touched, b.total) + '</td></tr>'; }).join('') + '</tbody></table>';
+      var srcs = [['both', 'Nasa FieldOps at GSheet'], ['fieldops', 'FieldOps lang'], ['gsheet', 'GSheet lang']];
+      var match = '<div class="cq-sec">Counter-check — FieldOps laban sa GSheet <span class="cq-age">(ayon sa JO number)</span></div><table class="cq-mr-t"><thead><tr><th></th><th>In-house</th><th>Subcon</th><th>Total</th></tr></thead><tbody>' +
+        srcs.map(function (s) { var m = rep.match[s[0]]; return '<tr><td><b>' + s[1] + '</b></td><td>' + mrLink(m.inhouse, { source: s[0], kind: 'inhouse' }, s[1] + ' — In-house') + '</td><td>' + mrLink(m.subcon, { source: s[0], kind: 'subcon' }, s[1] + ' — Subcon') + '</td><td>' + mrLink(m.total, { source: s[0] }, s[1]) + '</td></tr>'; }).join('') +
+        '<tr class="cq-mr-sum"><td>Total (walang doble)</td><td>' + mrNum(T.inhouse.total) + '</td><td>' + mrNum(T.subcon.total) + '</td><td>' + mrNum(T.all.total) + '</td></tr></tbody></table>';
+      var catsT = '<div class="cq-sec">QA status bawat contractor</div><div style="overflow:auto"><table class="cq-mr-t"><thead><tr><th rowspan="2">Contractor</th><th rowspan="2">Total</th><th colspan="4" class="g1">TOUCHED</th><th colspan="4" class="g2">UNTOUCHED</th></tr><tr>' +
+        cats.map(function (c, i) { return '<th class="' + (i < 4 ? 'g1' : 'g2') + '">' + esc(mrShort(c)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        rep.contractors.map(function (c) { return '<tr' + (c.kind === 'inhouse' ? ' style="background:#f4f7f5"' : '') + '><td><b>' + esc(c.name) + '</b><div class="cq-age">' + (c.kind === 'inhouse' ? 'in-house' : 'subcon') + '</div></td><td>' + mrLink(c.total, { contractorKey: c.key }, c.name + ' — lahat ng JO') + '</td>' + cats.map(function (k) { return '<td>' + mrLink(c.cats[k], { contractorKey: c.key, category: k }, c.name + ' — ' + k) + '</td>'; }).join('') + '</tr>'; }).join('') +
+        '<tr class="cq-mr-sum"><td>Lahat</td><td>' + mrLink(T.all.total, {}, 'Lahat ng JO') + '</td>' + cats.map(function (k) { return '<td>' + mrLink(T.all.cats[k], { category: k }, k) + '</td>'; }).join('') + '</tr></tbody></table></div>';
+      var flagOf = { date_differs: '^Date differs', cancelled: '^Completed per GSheet but', no_jo: 'Walang JO' };
+      var checks = '<div class="cq-sec">Accuracy check</div>' + (S.mr.syncNote ? '<div class="cq-mr-chk">ℹ ' + esc(S.mr.syncNote) + '</div>' : '') +
+        (S.mr.sheetReadable === false ? '<div class="cq-banner">⚠ Hindi nababasa ng account na ito ang GSheet data (QA Head lang) — FieldOps lang ang nabilang.</div>' : '') +
+        rep.checks.map(function (c) {
+          var v = typeof c.value === 'number' ? (c.value ? (c.id === 'other_month' ? '<a href="#" class="cq-mr-n" data-mrx="1">' + c.value + '</a>' : mrLink(c.value, { flag: flagOf[c.id] }, c.label)) : '0') : esc(c.value);
+          return '<div class="cq-mr-chk"><b style="color:' + (c.ok ? '#107b5e' : '#c98a00') + '">' + (c.ok ? '✓' : '⚠') + '</b> ' + esc(c.label) + ': <b>' + v + '</b></div>';
+        }).join('');
+      out.innerHTML = '<div class="cq-mr-grid"><div>' + totals + '</div><div>' + match + '</div></div>' + catsT + checks + '<div id="mr_list"></div>';
+      out.querySelectorAll('[data-mrf]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); S.mr.filter = { f: JSON.parse(a.dataset.mrf), title: a.dataset.mrt }; S.mr.q = ''; mrList(true); }; });
+      out.querySelectorAll('[data-mrx]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); S.mr.filter = { excluded: true, title: 'GSheet row na sa ibang buwan nabilang' }; mrList(true); }; });
+      if (S.mr.filter) mrList(false);
+    }
+    // Drill-down: the JOs behind the clicked number, with the QA update of each (nine columns — owner 2026-12-15).
+    function mrList(scroll) {
+      var MR = root.QaMonthlyReport, rep = S.mr.report, box = $('#mr_list'), sel = S.mr.filter; if (!box || !rep || !sel) return;
+      if (sel.excluded) {
+        box.innerHTML = '<div class="cq-bar" style="margin-top:14px"><b>' + esc(sel.title) + '</b><span class="cq-age">' + rep.excluded.length + ' JO</span><button class="cq-btn ghost" id="mr_lc">Close list</button></div><table><thead><tr><th>JO no.</th><th>COMP sa GSheet</th><th>Dahilan</th></tr></thead><tbody>' +
+          rep.excluded.map(function (x) { return '<tr><td><b>' + esc(x.jo) + '</b></td><td>' + esc(x.comp) + '</td><td>' + esc(x.reason) + '</td></tr>'; }).join('') + '</tbody></table>';
+        $('#mr_lc').onclick = function () { S.mr.filter = null; box.innerHTML = ''; };
+        if (scroll && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      var all = MR.filter(rep, sel.f), rows = S.mr.q ? MR.filter(rep, Object.assign({}, sel.f, { q: S.mr.q })) : all, CAP = 300;
+      box.innerHTML = '<div class="cq-bar" style="margin-top:14px"><b>' + esc(sel.title) + '</b><span class="cq-age">' + mrNum(rows.length) + (S.mr.q ? ' of ' + mrNum(all.length) : '') + ' JO</span><input id="mr_q" type="search" placeholder="Search JO / account / subscriber / inspector" value="' + esc(S.mr.q) + '" style="min-width:260px"><button class="cq-btn ghost" id="mr_lx">Export this list</button><button class="cq-btn ghost" id="mr_lc">Close list</button></div>' +
+        (rows.length ? '<div style="overflow:auto"><table><thead><tr><th>JO no. / Account</th><th>Subscriber</th><th>Team / Contractor</th><th>Date completed</th><th>QA status</th><th>QA visit / Inspector</th><th>Remarks</th><th>Findings</th><th>Rectification</th></tr></thead><tbody>' +
+          rows.slice(0, CAP).map(function (r) {
+            return '<tr><td><b>' + esc(r.jo || '—') + '</b><div class="cq-age">' + esc(r.acct || '') + '</div>' + (r.flags.length ? '<div class="cq-age late">' + esc(r.flags.join(' · ')) + '</div>' : '') + '</td><td>' + esc(r.subscriber || '—') + '</td>' +
+              '<td>' + esc(r.contractor) + '<div class="cq-age">' + (r.kind === 'inhouse' ? 'in-house' : 'subcon') + (r.team ? ' · ' + esc(r.team) : '') + ' · ' + esc(MR.SOURCE_TEXT[r.source]) + (r.source === 'gsheet' ? ' (FieldOps: ' + esc(r.fieldopsStatus) + ')' : '') + '</div></td>' +
+              '<td>' + esc(r.completed || '—') + '</td><td><span class="cq-pill ' + (r.group === 'touched' ? 'done' : 'queued') + '">' + esc(r.category) + '</span></td><td>' + esc(r.visitDate || '—') + '<div class="cq-age">' + esc(r.inspector || '') + '</div></td>' +
+              '<td>' + esc(r.remarks || '—') + '</td><td>' + (r.findings.length ? r.findings.map(esc).join('<br>') : '—') + '</td><td>' + esc(r.rectification || '—') + '</td></tr>';
+          }).join('') + '</tbody></table></div>' + (rows.length > CAP ? '<div class="cq-age" style="margin:6px 0">Ipinapakita ang unang ' + CAP + ' sa ' + mrNum(rows.length) + ' — gamitin ang search, o i-export ang listahan para makita ang lahat.</div>' : '') : '<div class="cq-empty">Walang JO sa listahang ito.</div>');
+      var q = $('#mr_q'); if (q) q.oninput = function () { S.mr.q = this.value; var pos = this.selectionStart; mrList(false); var n = $('#mr_q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { } } };
+      $('#mr_lx').onclick = function () { exportRows('QA-' + rep.month + '-' + String(sel.title).replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40), MR.exportRows(rows)); };
+      $('#mr_lc').onclick = function () { S.mr.filter = null; box.innerHTML = ''; };
+      if (scroll && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    // One workbook per month: Summary first, the full JO list second (owner), then the counter-check and what was counted elsewhere.
+    function mrExport() {
+      var MR = root.QaMonthlyReport, rep = S.mr.report; if (!rep) { toast('Wala pang report na mae-export'); return; }
+      var cats = rep.categories;
+      var line = function (section, item, b) { var o = { SECTION: section, ITEM: item, 'TOTAL NA GAWA': b.total, TOUCHED: b.touched, UNTOUCHED: b.untouched }; cats.forEach(function (c) { o[c.toUpperCase()] = b.cats[c]; }); return o; };
+      var sum = [line('TOTAL — ' + mrMonthName(rep.month), 'Lahat', rep.totals.all), line('TOTAL', 'In-house', rep.totals.inhouse), line('TOTAL', 'Subcon', rep.totals.subcon)];
+      rep.contractors.forEach(function (c) { sum.push(line('PER CONTRACTOR', c.name + ' (' + (c.kind === 'inhouse' ? 'in-house' : 'subcon') + ')', c)); });
+      var blank = { 'IN-HOUSE': '', SUBCON: '', STATUS: '' };
+      var chk = [['Nasa FieldOps at GSheet', 'both'], ['FieldOps lang', 'fieldops'], ['GSheet lang', 'gsheet']].map(function (s) { var m = rep.match[s[1]]; return { CHECK: 'Counter-check: ' + s[0], RESULT: m.total, 'IN-HOUSE': m.inhouse, SUBCON: m.subcon, STATUS: '' }; })
+        .concat(rep.checks.map(function (c) { return Object.assign({ CHECK: c.label, RESULT: c.value }, blank, { STATUS: c.ok ? 'OK' : 'TINGNAN' }); }))
+        .concat([Object.assign({ CHECK: 'As of', RESULT: rep.asOf || '' }, blank), Object.assign({ CHECK: 'GSheet last sync', RESULT: rep.lastSyncAt || '' }, blank)]);
+      var sheets = [['Summary', sum], ['JOs', MR.exportRows(rep.rows)], ['Counter-check', chk]];
+      if (rep.excluded.length) sheets.push(['Ibang buwan', rep.excluded.map(function (x) { return { 'JO NO.': x.jo, 'COMP (GSHEET)': x.comp, 'DAHILAN': x.reason }; })]);
+      exportBook('QA-monthly-' + rep.month, sheets);
+    }
     function renderSettings() {
       var c = S.cfg, s = c.settings || {};
       var lastSync = S.sync && S.sync.last_sync_at ? fmtWhen(S.sync.last_sync_at) + ' · ' + S.sync.last_sync_rows + ' rows' : 'never';
