@@ -589,6 +589,38 @@
   var createBase20 = create;
   create = function (client) { var api = createBase20(client), d = p20Api(client); Object.keys(d).forEach(function (k) { api[k] = d[k]; }); return api; };
   // ======================================================================================================================
+  // ---------- phase 21: the PDS statuses (nap-29 nap.port_pds_marks, audit_ports.pds_type). Self-contained block: adds two reads to every api ----------
+  // A database without nap-29: portPdsMarks falls back to the phase 14 nap.port_flags (every mark = For Tracing), auditPdsTypes answers []
+  // with .missing = true (the audit views then show the stored statuses, Released as Vacant).
+  function p21Api(client) {
+    var nap = function () { return client.schema('nap'); };
+    function missing(err) { return /PGRST202|PGRST204|could not find|does not exist|42883|42703/i.test(String((err && err.message) || '') + ' ' + String((err && err.code) || '')) && !/^NAP_/.test(String((err && err.message) || '')); }
+    return {
+      // the PDS ports of one box [{np, port, pds, pds_by, pds_at, pds_note, pds_type}]; .older = true when read through port_flags (no type)
+      portPdsMarks: function (boxId) {
+        return Promise.resolve(nap().rpc('port_pds_marks', { p_box_id: boxId })).then(function (r) {
+          if (r && r.error) {
+            if (!missing(r.error)) throw fail(r.error, r.status);
+            return Promise.resolve(nap().rpc('port_flags', { p_box_id: boxId })).then(function (q) {
+              if (q && q.error) { if (missing(q.error)) { var n = []; n.missing = true; return n; } throw fail(q.error, q.status); }
+              var rows = ((q && q.data) || []).map(function (x) { return Object.assign({}, x, { pds_type: 'FOR_TRACING' }); }); rows.older = true; return rows;
+            });
+          }
+          return (r && r.data) || [];
+        });
+      },
+      // the PDS statuses one audit recorded [{port, pds_type, old_pds_type}] (rows without a PDS status left out)
+      auditPdsTypes: function (auditId) {
+        return Promise.resolve(nap().from('audit_ports').select('port,pds_type,old_pds_type').eq('audit_id', auditId).order('port')).then(function (r) {
+          if (r && r.error) { if (missing(r.error)) { var n = []; n.missing = true; return n; } throw fail(r.error, r.status); }
+          return ((r && r.data) || []).filter(function (x) { return x && (x.pds_type || x.old_pds_type); });
+        });
+      }
+    };
+  }
+  var createBase21 = create;
+  create = function (client) { var api = createBase21(client), d = p21Api(client); Object.keys(d).forEach(function (k) { api[k] = d[k]; }); return api; };
+  // ======================================================================================================================
 
   return { create: create, BUCKET: BUCKET, isAuthError: isAuthError, signInFirst: signInFirst, guardAuth: guardAuth };
 });

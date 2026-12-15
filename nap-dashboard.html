@@ -99,6 +99,11 @@ h2{font-size:14px;margin:0 0 8px;font-weight:600}
 .s-Hi{background:var(--issuebg);color:var(--issue)}
 .s-Defective{background:var(--issuebg);color:var(--issue);border-style:dashed;border-color:var(--issue)}
 .s-Unverified{background:var(--stalebg);color:var(--muted)}
+/* phase 21: the two PDS statuses (a PDS mark wins over the stored status; never free) */
+.s-PdsT{background:#f3e8ff;color:#5b21b6;box-shadow:inset 0 -3px 0 #7c3aed}
+.s-PdsA{background:#fde7f3;color:#9d174d;border:1px dashed #be185d;box-shadow:inset 0 -3px 0 #be185d}
+.p21-opts{margin-top:6px;font-size:12px}
+.bcard-list:has(> #whereGo[hidden]):has(> #radSec[hidden]):has(> #detail[hidden]){display:none}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .warn{background:var(--issuebg);border:1px solid var(--issue);border-radius:7px;padding:7px 9px;font-size:12px;margin-bottom:10px}
 .okmsg{background:var(--okbg);border:1px solid var(--ok);border-radius:7px;padding:7px 9px;font-size:12px;margin-bottom:10px}
@@ -316,7 +321,8 @@ body.mapx .mapctl.off~.legend,body.mapx .mapctl.off~.p14-legend{display:none}
 .p16 .p16-npl b{font-family:var(--mono);font-weight:500;font-size:11px;min-width:34px}
 .p16 .p16-d{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid transparent}
 .p16 .p16-d.c-T{background:var(--full)}.p16 .p16-d.c-A{background:var(--fullbg);border:1px dashed var(--full)}
-.p16 .p16-d.c-V{background:var(--ok)}.p16 .p16-d.c-R{background:var(--okbg);border-color:var(--ok)}
+.p16 .p16-d.c-V{background:var(--ok)}.p16 .p16-d.c-R{background:var(--ok)}
+.p16 .p16-d.t-FOR_TRACING{background:#7c3aed}.p16 .p16-d.t-DELETED_ACL{background:#be185d;border:1px dashed #fff}
 .p16 .p16-d.c-H{background:var(--issue)}.p16 .p16-d.c-D{background:var(--issuebg);border:1px dashed var(--issue)}
 .p16 .p16-d.c-U{background:var(--stalebg);border-color:var(--line)}
 .p16 .p16-d.p16-pds{outline:2px solid var(--pin);outline-offset:1px}
@@ -500,6 +506,10 @@ body.tm-open .toast{z-index:31}
 
       <div class="card bcard-list">
         <div class="radsec" id="radSec" hidden><h2 id="radH"></h2><p class="radcap" id="radCap" role="status" aria-live="polite" hidden></p><ul class="list inrad" id="inRad"></ul><div class="row" style="margin-top:8px"><button class="btn sm" id="radAdd" type="button" hidden>Add these to the basket</button></div></div>
+        <!-- phase 21 (owner request 2026-12-15): the "Where should the team go?" panel is HIDDEN for every role and layout, so the NAP details sit
+             at the top of the right column. The code stays (state.mode stays 'install'; the nearest installable NAPs of a pin are still fetched
+             and drawn on the map); unhide #whereGo to bring it back. -->
+        <div id="whereGo" hidden>
         <h2>Where should the team go?</h2>
         <div class="row">
           <div class="seg" id="mode">
@@ -508,6 +518,7 @@ body.tm-open .toast{z-index:31}
           </div>
         </div>
         <ul class="list" id="list"></ul>
+        </div>
         <div class="detail" id="detail" hidden></div>
       </div>
     </div>
@@ -520,7 +531,7 @@ body.tm-open .toast{z-index:31}
     </div>
     </section>
     <section id="v-audits" hidden>
-      <div class="card"><div class="row"><div class="seg" id="auditFilter"><button data-f="" aria-pressed="true">All</button><button data-f="flagged" aria-pressed="false">GPS flag</button><button data-f="not_found" aria-pressed="false">Not found</button><button data-f="awo" aria-pressed="false">Active w/o tagging</button><button data-f="deact" aria-pressed="false">NAP deactivated</button><button data-f="desk" aria-pressed="false">Desk update</button></div></div>
+      <div class="card"><div class="row"><div class="seg" id="auditFilter"><button data-f="" aria-pressed="true">All</button><button data-f="flagged" aria-pressed="false">GPS flag</button><button data-f="not_found" aria-pressed="false">Not found</button><button data-f="awo" aria-pressed="false">Occupied - w/o Tagging</button><button data-f="deact" aria-pressed="false">NAP deactivated</button><button data-f="desk" aria-pressed="false">Desk update</button></div></div>
       <div class="filters aufilters" id="auFilters" style="margin-top:10px">
         <label>District<select id="auDist" aria-label="District"></select></label>
         <label>Barangay<select id="auBrgy" aria-label="Barangay"></select></label>
@@ -661,7 +672,7 @@ body.tm-open .toast{z-index:31}
     <!-- ---------- phase 14: the Ports tab (board roles: dispatcher / admin / super; the server answers NAP_FORBIDDEN to anyone else) ---------- -->
     <section id="v-ports" hidden>
       <div class="card" id="p14PdsCard"><h2>PDS queue</h2>
-        <p class="hint" style="margin:0 0 8px">Ports marked <b>PDS</b> (IBAS account status PDS: pending / permanent disconnection). A PDS port is never counted free. Check the account in IBAS / Blacklisting first; then an admin presses <b>Validate and release</b> (opens the Edit ports form on the Board with the port set to Released; the PDS mark is cleared after that save) or <b>Not PDS</b> (clears the mark, the port keeps its status).</p>
+        <p class="hint" style="margin:0 0 8px">Ports with a <b>PDS status</b>: <b>PDS - For Tracing</b> or <b>PDS - Deleted in ACL</b> (IBAS account status PDS: pending / permanent disconnection). A PDS port is never counted free. Check the account in IBAS / Blacklisting first; then an admin presses <b>Validate and release</b> (opens the Edit ports form on the Board with the port set to Vacant; one save takes it out of PDS) or <b>Not PDS</b> (clears the PDS status, the port keeps its stored status).</p>
         <div class="tablewrap"><table class="p14-ports"><thead><tr><th>NAP</th><th>Barangay</th><th>NP</th><th>Port</th><th>Status</th><th>Account</th><th>Marked</th><th>Note</th><th></th></tr></thead><tbody id="p14QRows"></tbody></table></div>
         <div class="row" style="margin-top:8px"><button class="btn sm" id="p14QMore" type="button" hidden>Load more</button><button class="btn sm" id="p14QReload" type="button">Reload</button><span class="meta" id="p14QCount" role="status" aria-live="polite"></span></div>
       </div>
@@ -692,11 +703,11 @@ body.tm-open .toast{z-index:31}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="nap-core.js?v=2026-11-13.1"></script>
-<script src="nap-api.js?v=2026-11-13.1"></script>
+<script src="nap-core.js?v=2026-12-15.2"></script>
+<script src="nap-api.js?v=2026-12-15.2"></script>
 <script>
 'use strict';
-var NAP_DASH_VERSION = '2026-11-13.1';   // bump with every deploy (version-stamp rule, see AHBA_FieldOps_Handoff.md)
+var NAP_DASH_VERSION = '2026-12-15.2';   // bump with every deploy (version-stamp rule, see AHBA_FieldOps_Handoff.md)
 // Same Supabase project as the console and FMS. Confirm these two values equal the console's ahba-cloud.js before deploy (Task 11).
 var SB_URL = 'https://avjzkfxgzeyxtihkofed.supabase.co';
 var SB_KEY = 'sb_publishable_2JM51zp2r5GUICznc6Nz4Q_B4UFS1da';
@@ -926,8 +937,15 @@ window.addEventListener('unhandledrejection', function (e) { if (/JWT expired|in
 
 var COL = { installable: 'var(--ok)', full: 'var(--full)', issue: 'var(--issue)', stale: 'var(--stale)', unverified: 'var(--unv)' };
 var LBL = { installable: 'Installable', full: 'Full', issue: 'Issue', stale: 'Stale', unverified: 'Unverified' };
-var PCLS = {}; PCLS[S.AWT] = 'ActT'; PCLS[S.AWO] = 'ActN'; PCLS[S.VACANT] = 'Vacant'; PCLS[S.RELEASED] = 'Release'; PCLS[S.HILOSS] = 'Hi'; PCLS[S.DEFECTIVE] = 'Defective'; PCLS[S.UNVERIFIED] = 'Unverified';
-var PSHORT = {}; PSHORT[S.AWT] = 'Act+T'; PSHORT[S.AWO] = 'Act'; PSHORT[S.VACANT] = 'Vac'; PSHORT[S.RELEASED] = 'Rel'; PSHORT[S.HILOSS] = 'Hi'; PSHORT[S.DEFECTIVE] = 'Def'; PSHORT[S.UNVERIFIED] = '?';
+// phase 21: the port grids show the seven statuses (NapCore.p21): a stored Released port shows as Vacant; a PDS port shows its PDS status
+var R21 = C.p21;
+var PCLS = {}, PSHORT = {};
+[S.AWT, S.AWO, S.VACANT, S.RELEASED, S.HILOSS, S.DEFECTIVE, S.UNVERIFIED].forEach(function (st) { PCLS[st] = R21.cls(R21.label(st)); PSHORT[st] = R21.short(R21.label(st)); });
+// one port cell: p = {port, status, tag_acct}, type = its PDS type (null = not PDS)
+function p21Cell(p, type) {
+  var l = R21.label(p.status, type);
+  return '<div class="port s-' + R21.cls(l) + '" title="' + esc(l) + (p.tag_acct ? ' · ' + esc(p.tag_acct) : '') + '">P' + p.port + '<small>' + esc(R21.short(l)) + '</small></div>';
+}
 
 function isSel(b) { return !!(state.sel && b && b.box_id === state.sel.box_id); }
 // Leaflet map. Persistent layers; markers are created once per data load and only restyled afterwards.
@@ -1149,12 +1167,12 @@ async function drawDetail(refresh) {
   el.innerHTML = '<div class="row" style="justify-content:space-between"><div><div class="stencil">' + esc(b.stencil) + '</div><div class="meta">' + esc(b.street || '') + ' · ' + esc(b.dwelling || '') + ' · Converge: ' + (b.converge_available == null ? '?' : b.converge_available) + ' available</div></div><span>' + p14Chip(b) + '<span class="pill p-' + (b.kind === 'installable' ? 'ok' : b.kind === 'unverified' ? 'unv' : b.kind) + '">' + LBL[b.kind] + '</span></span></div><div class="nps">' +
     Object.keys(nps).map(function (np) {
       var list = nps[np], tags = list.filter(function (p) { return (ACC.canTagAcct || deskOn()) && p.tag_acct; }).map(function (p) { return '<div class="meta">P' + p.port + ' has an acct label <b style="font-family:var(--mono);color:var(--ink)">' + esc(p.tag_acct) + '</b></div>'; }).join('');
-      var untagged = list.filter(function (p) { return p.status === S.AWO; }).map(function (p) { return 'P' + p.port; });
+      var untagged = list.filter(function (p) { return p.status === S.AWO && !p21TypeOf(b.box_id, np, p.port); }).map(function (p) { return 'P' + p.port; });
       var newest = list.reduce(function (m, p) { return p.verified_at && p.verified_at > m ? p.verified_at : m; }, '');
       return '<div class="np" data-dk-np="' + esc(np) + '"><div class="np-h"><b>NP' + np + '</b><span>' + (newest ? 'audit ' + new Date(newest).toLocaleDateString() : 'no audit yet') + deskEditBtn(b, np) + '</span></div><div class="ports">' +
-        list.map(function (p) { return '<div class="port s-' + PCLS[p.status] + '" title="' + esc(p.status) + '">P' + p.port + '<small>' + PSHORT[p.status] + '</small></div>'; }).join('') + '</div>' +
+        list.map(function (p) { return p21Cell({ port: p.port, status: p.status }, p21TypeOf(b.box_id, np, p.port)); }).join('') + '</div>' +
         (tags ? '<div style="margin-top:6px">' + tags + '</div>' : '') +
-        (untagged.length ? (deskCanEdit(b) ? deskUntaggedHtml(np, untagged) : '<div class="meta" style="color:var(--issue);margin-top:6px">' + untagged.join(', ') + ': Active but no label. Ask the team to tag it.</div>') : '') +
+        (untagged.length ? (deskCanEdit(b) ? deskUntaggedHtml(np, untagged) : '<div class="meta" style="color:var(--issue);margin-top:6px">' + untagged.join(', ') + ': Occupied - w/o Tagging (no label). Ask the team to tag it.</div>') : '') +
         '<div class="dk-slot"></div></div>';
     }).join('') + '</div>' + (ACC.canHistory ? '<div class="hist" id="hist"><h2>Last 5 audits</h2><div class="meta">Loading…</div></div>' : '');
   deskAfterDetail(b, ports);
@@ -1202,19 +1220,26 @@ function statusPills(a) {
     ((a.has_gps === false || (a.has_gps == null && a.gps_lat == null)) && a.review_status === 'flagged' ? ' <span class="pill p-issue">No GPS</span>' : '');
 }
 // Renders one audit (ports, photos, review button) into el. Photos that cannot be signed show "Cannot load" instead of vanishing.
+// phase 21: {port: {pds_type, old_pds_type}} of one audit; {} on a database without nap-29 or on an error (the stored statuses are shown)
+async function p21AuditTypes(a) {
+  var out = {}; if (!a || !a.id || a.jo_nap_inactive || typeof api.auditPdsTypes !== 'function') return out;
+  try { (await api.auditPdsTypes(a.id)).forEach(function (r) { out[Number(r.port)] = r; }); } catch (e) { /* stored statuses */ }
+  return out;
+}
 async function showAudit(a, el, onReviewed) {
   if (a && a.source === 'desk') return showDeskAudit(a, el);   // phase 11: desk update (old -> new values + reason)
   var tok = el._tok = (el._tok || 0) + 1;
   el.hidden = false; el.innerHTML = '<div class="meta">Loading…</div>';
   var urls = [], photoErr = false;
   try { urls = (a.audit_photos || []).length ? await api.signedPhotoUrls(a.audit_photos.map(function (p) { return p.path; })) : []; } catch (e) { photoErr = true; }
+  var pdsT = await p21AuditTypes(a);   // phase 21: the PDS statuses this reading recorded (a database without nap-29: none)
   if (tok !== el._tok) return;
   el.innerHTML = (a.jo_nap_inactive ? '<div class="stencil">' + esc(a.boxes && a.boxes.stencil) + '</div><div class="meta"><b>' + DEACT_LABEL + '</b> · JO ' + esc(a.job_id || '?') +
       (a.distance_m != null ? ' · team GPS ' + Math.round(a.distance_m) + ' m from the NAP' : a.gps_lat != null ? ' · the NAP has no coordinates' : '') +
       (a.not_found_reason ? ' · Note: ' + esc(a.not_found_reason) : '') + '</div><div class="meta">The team says this JO\'s NAP is deactivated (the NAP is deactivated in the master; the server checked). ' +
       'They closed the JO as FULL NAP with this record instead of a port reading. Check the JO, the NAP and the photo.</div><div class="meta">' + esc(a.team) + ' · ' + esc(a.technicians || '') + '</div>'
     : '<div class="stencil">' + esc(a.boxes && a.boxes.stencil) + ' NP' + esc(a.np) + '</div><div class="meta">' + esc(a.team) + ' · ' + esc(a.technicians || '') + ' · ' + (a.job_id ? 'JO ' + esc(a.job_id) + ' · ' : '') + (a.declared_full ? 'Full NAP declared' : '') + (a.not_found_reason ? ' · Not found: ' + esc(a.not_found_reason) : '') + (a.gps_lat == null ? ' · No GPS' : '') + '</div>') +
-    '<div class="ports" style="margin:8px 0">' + (a.audit_ports || []).slice().sort(function (x, y) { return x.port - y.port; }).map(function (p) { return '<div class="port s-' + PCLS[p.status] + '" title="' + esc(p.status) + (p.tag_acct ? ' · ' + esc(p.tag_acct) : '') + '">P' + p.port + '<small>' + PSHORT[p.status] + '</small></div>'; }).join('') + '</div>' +
+    '<div class="ports" style="margin:8px 0">' + (a.audit_ports || []).slice().sort(function (x, y) { return x.port - y.port; }).map(function (p) { return p21Cell(p, pdsT[p.port] && pdsT[p.port].pds_type || null); }).join('') + '</div>' +
     (photoErr ? '<div class="meta err">Cannot load the photos.</div>' : '') + '<div class="photos">' + urls.map(function (u) {
       return u.url ? '<a href="' + esc(u.url) + '" target="_blank" rel="noopener"><img src="' + esc(u.url) + '" alt="NAP reading"></a>'
         : '<span class="photo-missing" title="' + esc(u.path + (u.error ? ': ' + u.error : '')) + '">Cannot load</span>';
@@ -1597,7 +1622,7 @@ async function auXlsx(f, chk, job, msg) {
       var sum = C.auditFilterSummary(f);
       var buf = await job.x.finish([['NAP AUDITS EXPORT (NAP Dashboard, tab Audits)'], [''], ['Filters: ' + (sum.length ? sum.join(' · ') : 'none (every audit)')],
         ['Rows: ' + n + ', newest first. Exported ' + C.fmtManila(Date.now()) + ' (Philippine time).'], [''],
-        ['audit_at_ph = date and time of the audit in Philippine time. free_ports = Vacant + Released ports in that reading (blank for a not-found visit or a deactivated-NAP record).'],
+        ['audit_at_ph = date and time of the audit in Philippine time. free_ports = Vacant ports in that reading (a stored Released port counts as Vacant; a PDS port never counts) (blank for a not-found visit or a deactivated-NAP record).'],
         ['checked_ports = ports read in that audit. gps_distance_m = the team GPS distance to the NAP. reviewed = YES when the dispatcher marked it reviewed.'],
         ['No account numbers and no photos are in this file; open the audit in the dashboard (View) to see them.']]);
       var name = C.auditExportName(f, 'xlsx');
@@ -2668,9 +2693,23 @@ $('bkGo').onclick = async function () {
 // ---------- phase 11: DESK UPDATE of ports (nap-20, nap.desk_update_ports). Self-contained block. ----------
 // Who: the server decides (nap.my_desk_access: dispatcher / admin / super, and the QAS teams when desk_update_roles = 'board+field').
 // Never in a session handed over from the phone (that one is always the view-only Board) and never for a console viewer.
-// The NAP detail shows "Edit ports" per NAP number; 'Active but no label' ports become one-click "Tag" targets. Rules: NapCore.desk.
+// The NAP detail shows "Edit ports" per NAP number; 'Occupied - w/o Tagging (no label)' ports become one-click "Tag" targets. Rules: NapCore.desk.
 var DK = { on: false, tok: 0, edit: null, note: null };   // edit = {box_id, stencil, np, cur, edits, reason, busy, cid, err}; note = {box_id, html}
-var DK_STATUSES = C.PORT_STATUSES.slice();
+var DK_STATUSES = R21.CHOICES.slice();   // phase 21: the seven statuses, in the owner's order (NapCore.p21)
+// phase 21: the PDS marks of the selected box (P14S.flags, read through nap.port_pds_marks; null = not loaded / no phase 14)
+function p21Marks(boxId) { var f = typeof P14S !== 'undefined' ? P14S.flags : null; return f && f.box_id === boxId && f.rows && !f.missing && !f.err ? f.rows : null; }
+function p21TypeOf(boxId, np, port) {
+  var r = (p21Marks(boxId) || []).filter(function (x) { return Number(x.np) === Number(np) && Number(x.port) === Number(port); })[0];
+  return r ? R21.typeOf({ pds: true, pds_type: r.pds_type }) : null;
+}
+function p21Rights() { return R21.rights(typeof P14S !== 'undefined' ? P14S.acc : null); }
+// the ports of the open desk editor with their PDS state (what NapCore.p21.deskDiff compares with)
+function p21DeskSync(e) {
+  p21DeskCur(e).forEach(function (p) { var ed = e.edits[p.port]; if (ed && ed.auto) { var l = R21.ofRow(p); ed.label = R21.isChoice(l) ? l : ''; } });
+}
+function p21DeskCur(e) {
+  return (e.cur || []).map(function (p) { var t = p21TypeOf(e.box_id, e.np, p.port); return Object.assign({}, p, { pds: !!t, pds_type: t }); });
+}
 function deskOn() { return DK.on && !HANDOFF && ACC.ok && ACC.role !== 'viewer'; }
 function deskCanEdit(b) { return deskOn() && !!b && b.active !== false; }
 async function deskInit() {
@@ -2690,7 +2729,7 @@ function deskEditBtn(b, np) {
 function deskUntaggedHtml(np, untagged) {
   return '<div class="meta" style="color:var(--issue);margin-top:6px">' + untagged.map(function (p) {
     return '<button class="dk-tag" type="button" data-dk-tag="' + esc(np) + ':' + esc(String(p).replace(/^P/, '')) + '" title="Tag ' + esc(p) + ' with its account number">' + esc(p) + '</button>';
-  }).join('') + ': Active but no label. Click a port to tag it.</div>';
+  }).join('') + ': Occupied - w/o Tagging (no label). Click a port to tag it.</div>';
 }
 // called at the end of every drawDetail: the editor (when open on this box) and the last save's duplicate-account warning
 function deskAfterDetail(b, ports) {
@@ -2710,30 +2749,37 @@ function deskAfterDetail(b, ports) {
 function deskOpen(np, focusPort) {
   var b = state.sel; if (!deskCanEdit(b) || !portsCache || portsCache.box_id !== b.box_id) return;
   if (DK.edit && DK.edit.busy) return;
+  // phase 21: each port starts at its SHOWN status (a stored Released = Vacant; a PDS port = its PDS status), so saving unchanged rewrites nothing
   var cur = portsCache.ports.filter(function (p) { return String(p.np) === String(np); }), edits = {};
-  cur.forEach(function (p) { edits[p.port] = { status: p.status === S.UNVERIFIED ? '' : p.status, tag_acct: p.tag_acct || '' }; });
-  for (var i = 1; i <= 8; i++) if (!edits[i]) edits[i] = { status: '', tag_acct: '' };
-  if (focusPort) edits[focusPort] = { status: S.AWT, tag_acct: edits[focusPort].tag_acct || '' };
+  // (auto = not touched yet: follows the port's shown status, also when the PDS marks arrive after the editor opened)
+  cur.forEach(function (p) { var l = R21.label(p.status, p21TypeOf(b.box_id, np, p.port)); edits[p.port] = { label: R21.isChoice(l) ? l : '', tag_acct: p.tag_acct || '', auto: true }; });
+  for (var i = 1; i <= 8; i++) if (!edits[i]) edits[i] = { label: '', tag_acct: '' };
+  if (focusPort) edits[focusPort] = { label: R21.L.OCC_T, tag_acct: edits[focusPort].tag_acct || '' };
   DK.edit = { box_id: b.box_id, stencil: b.stencil, np: Number(np), cur: cur, edits: edits, reason: '', busy: false, cid: null, err: '', focus: focusPort || 0 };
   DK.note = null;
   drawDetail(false);
 }
-function deskStatusOpts(cur) {
-  return '<option value=""' + (cur ? '' : ' selected') + ' disabled>Choose a status</option>' +
-    DK_STATUSES.map(function (s) { return '<option value="' + esc(s) + '"' + (s === cur ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('');
+// sel = the chosen status, now = the port's shown status now; a PDS choice without the database update / the right, and (for a non-admin) a
+// non-PDS choice on a PDS port, are listed but disabled with the reason (the server refuses them anyway)
+function deskStatusOpts(sel, now) {
+  var r = p21Rights();
+  return '<option value=""' + (sel ? '' : ' selected') + ' disabled>Choose a status</option>' +
+    DK_STATUSES.map(function (s) { var c = s === sel ? { disabled: false, note: '' } : R21.choice(s, now, r);
+      return '<option value="' + esc(s) + '"' + (s === sel ? ' selected' : '') + (c.disabled ? ' disabled' : '') + '>' + esc(s) + (c.note ? ' (' + esc(c.note) + ')' : '') + '</option>'; }).join('');
 }
 function deskRender(slot) {
   var e = DK.edit, curBy = {};
-  e.cur.forEach(function (p) { curBy[p.port] = p; });
+  p21DeskSync(e);
+  p21DeskCur(e).forEach(function (p) { curBy[p.port] = p; });
   var rows = '';
   for (var n = 1; n <= 8; n++) {
-    var ed = e.edits[n], was = curBy[n];
-    rows += '<div class="dk-row" data-dk-p="' + n + '"><b>P' + n + '</b><div class="dk-f"><select aria-label="P' + n + ' status" data-dk-s="' + n + '">' + deskStatusOpts(ed.status) + '</select>' +
-      '<input type="text" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" maxlength="40" placeholder="' + esc(C.acct.PLACEHOLDER) + '" title="' + esc(C.acct.HINT) + '" aria-label="P' + n + ' account label (13 letters or numbers)" data-dk-a="' + n + '" value="' + esc(ed.tag_acct) + '"' + (ed.status === S.AWT ? '' : ' hidden') + '></div>' +
-      '<div class="dk-was">Now: ' + esc(was ? was.status : 'no reading') + (was && was.tag_acct ? ' · ' + esc(was.tag_acct) : '') + '</div><div class="dk-m" data-dk-m="' + n + '"></div></div>';
+    var ed = e.edits[n], was = curBy[n], now = was ? R21.ofRow(was) : '', rule = R21.acctRule(ed.label);
+    rows += '<div class="dk-row" data-dk-p="' + n + '"><b>P' + n + '</b><div class="dk-f"><select aria-label="P' + n + ' status" data-dk-s="' + n + '">' + deskStatusOpts(ed.label, now) + '</select>' +
+      '<input type="text" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" maxlength="40" placeholder="' + esc(C.acct.PLACEHOLDER) + (rule === 'optional' ? ' (optional)' : '') + '" title="' + esc(C.acct.HINT) + '" aria-label="P' + n + ' account label (13 letters or numbers' + (rule === 'optional' ? ', optional' : '') + ')" data-dk-a="' + n + '" value="' + esc(ed.tag_acct) + '"' + (rule === 'none' ? ' hidden' : '') + '></div>' +
+      '<div class="dk-was">Now: ' + esc(was ? now : 'no reading') + (was && was.tag_acct ? ' · ' + esc(was.tag_acct) : '') + (R21.isPds(now) && !p21Rights().clear ? ' · only an admin takes it out of PDS' : '') + '</div><div class="dk-m" data-dk-m="' + n + '"></div></div>';
   }
   slot.innerHTML = '<div class="dk-ed" role="group" aria-label="Edit NP' + esc(e.np) + ' ports"><div class="meta"><b>Desk update of NP' + esc(e.np) + '</b>: change only what you know is wrong. ' +
-      'Saving counts as a fresh check of the changed ports (a Vacant or Released port becomes installable now). The change, the old values, your name and the reason are kept in the Audits tab.</div>' +
+      'Saving counts as a fresh check of the changed ports (a Vacant port becomes installable now; a PDS port never does). The change, the old values, your name and the reason are kept in the Audits tab.</div>' +
     rows + '<label class="meta" style="display:block;margin-top:8px">Reason (required)<input class="dk-reason" type="text" maxlength="200" autocomplete="off" data-dk-r placeholder="e.g. Team called: P3 is subscriber 1234567890123" value="' + esc(e.reason) + '"></label>' +
     '<div class="meta err" data-dk-rm></div><div class="dk-acts"><button class="btn sm pri" type="button" data-dk-save>Save desk update</button><button class="btn sm" type="button" data-dk-cancel>Cancel</button>' +
     '<span class="meta" data-dk-sum role="status" aria-live="polite"></span></div><div class="meta err" data-dk-err role="alert"></div></div>';
@@ -2744,12 +2790,13 @@ function deskRender(slot) {
 // live validation: highlight changed ports, per-port messages, Save enabled only when valid and something changed
 function deskRefresh(slot) {
   var e = DK.edit; if (!e || !slot) return;
-  var v = C.desk.validate(e.cur, e.edits, e.reason), chg = {};
+  var v = R21.deskValidate(p21DeskCur(e), e.edits, e.reason, p21Rights()), chg = {};
   v.changed.forEach(function (p) { chg[p.port] = true; });
   for (var n = 1; n <= 8; n++) {
     var row = slot.querySelector('[data-dk-p="' + n + '"]'); if (!row) continue;
     row.classList.toggle('dk-chg', !!chg[n]);
-    var inp = row.querySelector('[data-dk-a]'); inp.hidden = e.edits[n].status !== S.AWT;
+    var inp = row.querySelector('[data-dk-a]'), rule = R21.acctRule(e.edits[n].label); inp.hidden = rule === 'none';
+    inp.placeholder = C.acct.PLACEHOLDER + (rule === 'optional' ? ' (optional)' : '');
     var m = chg[n] ? (v.errors[n] || '') : '';
     inp.classList.toggle('dk-bad', !!m);
     row.querySelector('[data-dk-m]').textContent = m;
@@ -2764,20 +2811,21 @@ function deskRefresh(slot) {
 }
 async function deskSave(slot) {
   var e = DK.edit; if (!e || e.busy) return;
-  var v = C.desk.validate(e.cur, e.edits, e.reason); if (!v.ok) { deskRefresh(slot); return; }
+  var rr = p21Rights(), v = R21.deskValidate(p21DeskCur(e), e.edits, e.reason, rr); if (!v.ok) { deskRefresh(slot); return; }
   if (!e.cid) e.cid = C.desk.newClientId();   // kept while the values stay the same: a retry after a network error cannot save twice
   e.busy = true; e.err = ''; deskRefresh(slot);
-  var res;
-  try { res = await api.deskUpdatePorts(C.desk.payload({ clientId: e.cid, boxId: e.box_id, np: e.np, reason: e.reason, changed: v.changed })); }
+  var res, sentPds = v.changed.some(function (p) { return R21.isPds(p.label); });
+  try { res = await api.deskUpdatePorts(R21.deskPayload({ clientId: e.cid, boxId: e.box_id, np: e.np, reason: e.reason, changed: v.changed, rights: rr })); }
   catch (x) {
     e.busy = false;
     if (DK.edit !== e) { toast('Desk update not saved: ' + msgOf(x)); return; }
-    e.err = 'Not saved: ' + (C.acct.olderServer(x, v.changed.map(function (p) { return p.tag_acct; })) || msgOf(x));   // phase 19: a database without nap-27
+    // phase 21: a PDS status refused by a database without nap-29; phase 19: a label with letters refused by a database without nap-27
+    e.err = 'Not saved: ' + (R21.olderServer(x, sentPds) || C.acct.olderServer(x, v.changed.map(function (p) { return p.tag_acct; })) || msgOf(x));
     if (/NAP_FORBIDDEN/.test(String(x && x.code || x && x.message || ''))) { DK.on = false; DK.edit = null; toast(e.err); drawDetail(true); return; }
     deskRefresh(slot); toast(e.err); return;
   }
   e.busy = false;
-  p14AfterDesk(e, res);   // phase 14: "Validate and release" clears the PDS mark once the desk update saved
+  p14AfterDesk(e, res, v.changed, rr);   // phase 21: PDS ports set / left (an older database: the PDS mark is cleared after the save)
   var n = Number(res && res.changed || 0), dup = C.desk.duplicateText(res && res.duplicate_acct);
   if (DK.edit === e) DK.edit = null;
   DK.note = dup ? { box_id: e.box_id, html: '<b>Saved, but check:</b> ' + esc(dup) } : null;
@@ -2808,7 +2856,7 @@ $('detail').addEventListener('click', function (ev) {
 });
 function deskInput(ev) {
   var t = ev.target, slot = t.closest('.dk-slot'), e = DK.edit; if (!slot || !e || e.busy) return;
-  if (t.hasAttribute('data-dk-s')) { var n = +t.getAttribute('data-dk-s'); e.edits[n].status = t.value; if (t.value === S.AWT) setTimeout(function () { var a = slot.querySelector('[data-dk-a="' + n + '"]'); if (a) a.focus(); }, 0); }
+  if (t.hasAttribute('data-dk-s')) { var n = +t.getAttribute('data-dk-s'); e.edits[n].label = t.value; e.edits[n].auto = false; if (R21.acctRule(t.value) === 'required') setTimeout(function () { var a = slot.querySelector('[data-dk-a="' + n + '"]'); if (a) a.focus(); }, 0); }
   else if (t.hasAttribute('data-dk-a')) { var m = +t.getAttribute('data-dk-a'), clean = C.desk.normAcct(t.value); if (ev.type === 'change' || ev.inputType === 'insertFromPaste') t.value = clean; e.edits[m].tag_acct = t.value; }
   else if (t.hasAttribute('data-dk-r')) e.reason = t.value;
   else return;
@@ -2830,14 +2878,17 @@ async function showDeskAudit(a, el) {
   if (tok !== el._tok) return;
   if (!rows) rows = (a.audit_ports || []).slice();
   rows.sort(function (x, y) { return x.port - y.port; });
+  var pdsT = await p21AuditTypes(a);   // phase 21: PDS statuses set / replaced by this update
+  if (tok !== el._tok) return;
   el.innerHTML = '<div class="stencil">' + esc(a.boxes && a.boxes.stencil) + ' NP' + esc(a.np) + '</div><div class="meta"><b>' + esc(C.desk.LABEL) + '</b> by ' + esc(a.submitted_by || a.team) +
       (a.team && a.team !== a.submitted_by ? ' (' + esc(a.team) + ')' : '') + ' · ' + esc(new Date(a.created_at).toLocaleString()) + ' · no photo (desk update)</div>' +
     '<div class="meta" style="margin-top:4px">Reason: <b style="color:var(--ink)">' + esc(a.note || '-') + '</b></div>' +
     (err ? '<div class="meta err">Cannot load the old values: ' + esc(err) + '</div>' : '') +
     '<div class="tablewrap" style="margin-top:6px"><table><thead><tr><th>Port</th><th>Before</th><th>After</th></tr></thead><tbody>' +
     rows.map(function (p) {
-      var before = p.old_status == null && !('old_status' in p) ? '?' : (p.old_status || 'no reading') + (p.old_tag_acct ? ' · ' + p.old_tag_acct : '');
-      return '<tr><td>P' + esc(p.port) + '</td><td>' + esc(before) + '</td><td><b>' + esc(p.status) + (p.tag_acct ? ' · ' + esc(p.tag_acct) : '') + '</b></td></tr>';
+      var t = pdsT[p.port] || {};
+      var before = p.old_status == null && !('old_status' in p) ? '?' : (t.old_pds_type ? R21.label(null, t.old_pds_type) : p.old_status ? R21.label(p.old_status) : 'no reading') + (p.old_tag_acct ? ' · ' + p.old_tag_acct : '');
+      return '<tr><td>P' + esc(p.port) + '</td><td>' + esc(before) + '</td><td><b>' + esc(R21.label(p.status, t.pds_type || null)) + (p.tag_acct ? ' · ' + esc(p.tag_acct) : '') + '</b></td></tr>';
     }).join('') + '</tbody></table></div>';
 }
 // =====================================================================================================================================
@@ -3650,9 +3701,11 @@ async function p14LoadFlags(b) {
   var tok = (P14S.flags && P14S.flags.tok || 0) + 1;
   P14S.flags = { box_id: b.box_id, rows: null, err: '', tok: tok, missing: false };
   var rows = null, err = '';
-  try { rows = await api.portFlags(b.box_id); } catch (e) { err = msgOf(e); }
+  try { rows = await api.portPdsMarks(b.box_id); } catch (e) { err = msgOf(e); }   // phase 21: with the PDS type (older database: port_flags)
   if (!P14S.flags || P14S.flags.tok !== tok || P14S.flags.box_id !== b.box_id) return;
   P14S.flags.rows = rows || []; P14S.flags.err = err; P14S.flags.missing = !!(rows && rows.missing);
+  // phase 21: an open desk editor of this box follows the PDS marks that just arrived (untouched ports show their PDS status)
+  if (DK.edit && DK.edit.box_id === b.box_id && !DK.edit.busy) { var dks = document.querySelector('#detail [data-dk-np="' + CSS.escape(String(DK.edit.np)) + '"] .dk-slot'); if (dks) deskRender(dks); }
   var sec = document.querySelector('[data-p14-pds]');
   if (sec && state.sel && state.sel.box_id === b.box_id) p14PdsRender(sec, state.sel, portsCache && portsCache.box_id === b.box_id ? portsCache.ports : []);
 }
@@ -3662,11 +3715,15 @@ function p14PdsRender(sec, b, ports) {
   if (f.err) { sec.innerHTML = '<div class="meta err">Cannot load the PDS marks: ' + esc(f.err) + '</div>'; return; }
   var el = $('detail'), on = {};
   f.rows.forEach(function (x) { on[Number(x.np) + ':' + Number(x.port)] = x; });
-  // the port grid: a red outline + "PDS" on each marked port
+  // the port grid: each PDS port shows its PDS status (phase 21: PDS - For Tracing / PDS - Deleted in ACL) + the red outline
   f.rows.forEach(function (x) {
     var npEl = el.querySelector('[data-dk-np="' + CSS.escape(String(x.np)) + '"]'); if (!npEl) return;
+    var l = R21.label(null, R21.typeOf({ pds: true, pds_type: x.pds_type }));
     npEl.querySelectorAll('.ports .port').forEach(function (c) {
-      if (c.firstChild && c.firstChild.nodeType === 3 && c.firstChild.nodeValue === 'P' + x.port) { c.classList.add('p14-pds'); c.title = c.title + ' · PDS (not free until an admin clears it)'; }
+      if (c.firstChild && c.firstChild.nodeType === 3 && c.firstChild.nodeValue === 'P' + x.port) {
+        c.className = 'port s-' + R21.cls(l) + ' p14-pds'; c.title = l + ' (not free until an admin sets it Vacant)';
+        var sm = c.querySelector('small'); if (sm) sm.textContent = R21.short(l);
+      }
     });
   });
   var acct = {}; (ports || []).forEach(function (p) { acct[Number(p.np) + ':' + Number(p.port)] = p.tag_acct || ''; });
@@ -3676,7 +3733,7 @@ function p14PdsRender(sec, b, ports) {
   if (f.rows.length) {
     h += '<div><b>PDS ports</b> <span class="meta">(IBAS account status PDS; never counted free)</span></div>' + f.rows.map(function (x) {
       var k = Number(x.np) + ':' + Number(x.port), open = e && e.key === k;
-      return '<div class="p14-row"><span class="p14-tag">PDS</span><b class="stencil">NP' + esc(x.np) + ' P' + esc(x.port) + '</b>' + (acct[k] ? '<span class="stencil">' + esc(acct[k]) + '</span>' : '') +
+      return '<div class="p14-row"><span class="p14-tag">' + esc(R21.label(null, R21.typeOf({ pds: true, pds_type: x.pds_type }))) + '</span><b class="stencil">NP' + esc(x.np) + ' P' + esc(x.port) + '</b>' + (acct[k] ? '<span class="stencil">' + esc(acct[k]) + '</span>' : '') +
         '<span class="meta">' + esc([x.pds_by ? 'by ' + x.pds_by : '', x.pds_at ? new Date(x.pds_at).toLocaleString() : '', x.pds_note ? '"' + x.pds_note + '"' : ''].filter(Boolean).join(' · ')) + '</span>' +
         (w && r.pdsClear && !open ? '<button class="btn sm" type="button" data-p14-rel="' + esc(k) + '">Validate and release</button><button class="btn sm" type="button" data-p14-notpds="' + esc(k) + '">Not PDS</button>' : '') + '</div>' +
         (open ? p14PdsEditorHtml(e) : '');
@@ -3684,7 +3741,7 @@ function p14PdsRender(sec, b, ports) {
   }
   if (w && r.pdsMark && cand.length) {
     var mk = e && e.on;
-    h += mk ? p14PdsEditorHtml(e, cand) : '<div class="p14-row"><button class="btn sm" type="button" data-p14-mark>Mark a port PDS…</button><span class="meta">A port with its 13-character account label whose IBAS account status is PDS.</span></div>';
+    h += mk ? p14PdsEditorHtml(e, cand) : '<div class="p14-row"><button class="btn sm" type="button" data-p14-mark>Mark a port PDS…</button><span class="meta">A port with its 13-character account label whose IBAS account status is PDS (it becomes PDS - For Tracing; Edit ports also offers both PDS statuses).</span></div>';
   } else if (w && r.pdsMark && !f.rows.length && (ports || []).some(function (p) { return p.status === S.AWT; })) {
     h += '<div class="meta">To mark a port PDS, it needs its 13-character account label (letters and numbers) first.</div>';
   }
@@ -3696,7 +3753,7 @@ function p14PdsEditorHtml(e, cand) {
     (e.on ? '<label>Port<select data-p14-pp data-p12f="p14-pp"><option value=""' + (e.key ? '' : ' selected') + ' disabled>Choose the port…</option>' + (cand || []).map(function (p) {
       var k = Number(p.np) + ':' + Number(p.port);
       return '<option value="' + esc(k) + '"' + (e.key === k ? ' selected' : '') + '>NP' + esc(p.np) + ' P' + esc(p.port) + ' · ' + esc(p.tag_acct) + '</option>';
-    }).join('') + '</select></label>' : '<div class="meta">Clear the PDS mark of <b>NP' + esc(e.key.split(':')[0]) + ' P' + esc(e.key.split(':')[1]) + '</b>: the port keeps its status (use Validate and release to set it Released).</div>') +
+    }).join('') + '</select></label>' : '<div class="meta">Clear the PDS mark of <b>NP' + esc(e.key.split(':')[0]) + ' P' + esc(e.key.split(':')[1]) + '</b>: the port keeps its stored status (use Validate and release to set it Vacant).</div>') +
     '<label>' + (e.on ? 'Note (optional)' : 'Reason (required: what was validated in IBAS / Blacklisting)') + '<input type="text" maxlength="240" autocomplete="off" data-p14-pn data-p12f="p14-pn" value="' + esc(e.note) + '"></label>' +
     '<div class="p12-acts"><button class="btn sm pri" type="button" data-p14-psave' + (e.busy || !e.key || err ? ' disabled' : '') + '>' + (e.busy ? 'Saving…' : e.on ? 'Mark PDS' : 'Clear PDS mark') + '</button>' +
     '<button class="btn sm" type="button" data-p14-pcancel' + (e.busy ? ' disabled' : '') + '>Cancel</button><span class="p14-msg' + (e.err ? ' err' : '') + '" role="status" aria-live="polite">' + esc(e.err || (e.key ? err : '')) + '</span></div></div>';
@@ -3734,23 +3791,26 @@ function p14Release(x) {
   if (!deskCanEdit(b) || !portsCache || portsCache.box_id !== b.box_id) { toast('Edit ports is not available here: release the port with a desk update first.'); return; }
   deskOpen(x.np, 0);
   if (!DK.edit || DK.edit.box_id !== b.box_id) return;
-  DK.edit.edits[x.port] = { status: S.RELEASED, tag_acct: '' };
-  DK.edit.reason = 'Validated in IBAS / Blacklisting: PDS port released';
+  DK.edit.edits[x.port] = { label: R21.L.VACANT, tag_acct: '', auto: false };   // phase 21: Vacant (Released is no longer a choice)
+  DK.edit.reason = 'Validated in IBAS / Blacklisting: PDS port set Vacant';
   DK.edit.cid = null;
-  P14S.release = { box_id: b.box_id, np: Number(x.np), port: Number(x.port), stencil: b.stencil };
   drawDetail(false);
-  toast('Check P' + x.port + ' = Released and the reason, then press Save desk update. The PDS mark is cleared after the save.');
+  toast('Check P' + x.port + ' = Vacant and the reason, then press Save desk update. The save takes the port out of PDS.');
 }
-async function p14AfterDesk(e, res) {
-  var x = P14S.release; if (!x || !e || x.box_id !== e.box_id || x.np !== Number(e.np)) return;
-  P14S.release = null;
-  var p = ((res && res.ports) || []).filter(function (q) { return Number(q.port) === x.port; })[0];
-  if (!p || p.status === S.AWT || p.status === S.AWO) { toast('PDS mark kept: P' + x.port + ' was not released by this save.'); return; }
-  try {
-    await api.setPortPds(Q.pdsPayload({ clientId: Q.newClientId(), boxId: x.box_id, np: x.np, port: x.port, pds: false, note: (e.reason || 'Validated in IBAS / Blacklisting').slice(0, 200) }));
-    toast('Released and PDS mark cleared: ' + x.stencil + ' NP' + x.np + ' P' + x.port + '.');
-  } catch (err) { toast('The port was released, but the PDS mark was not cleared: ' + msgOf(err) + '. Use Not PDS.'); }
-  await p14AfterPds(x.box_id, x.stencil);
+// after a desk save (phase 21): a phase 21 database already set / left the PDS statuses (leave_pds); an OLDER database kept the marks, so the
+// ports an admin moved out of PDS get their mark cleared here, the phase 14 way (set_port_pds). Then the PDS marks / counts are read again.
+async function p14AfterDesk(e, res, changed, rr) {
+  var left = (changed || []).filter(function (p) { return p.leave_pds; }), pds = (changed || []).some(function (p) { return R21.isPds(p.label); });
+  if (!left.length && !pds) return;
+  if (left.length && !(rr && rr.types)) {
+    for (var i = 0; i < left.length; i++) {
+      var x = left[i], p = ((res && res.ports) || []).filter(function (q) { return Number(q.port) === x.port; })[0];
+      if (!p) continue;
+      try { await api.setPortPds(Q.pdsPayload({ clientId: Q.newClientId(), boxId: e.box_id, np: e.np, port: x.port, pds: false, note: (e.reason || 'Validated in IBAS / Blacklisting').slice(0, 200) })); }
+      catch (err) { toast('Saved, but P' + x.port + ' is still PDS: ' + msgOf(err) + '. Use Not PDS.'); }
+    }
+  }
+  await p14AfterPds(e.box_id, e.stencil);
 }
 
 // ----- clicks / typing in the NAP detail (stage + PDS controls) -----
@@ -3806,7 +3866,9 @@ function p14PortsOpen() {
   if (!pt.init) {
     pt.init = true;
     $('p14Stage').innerHTML = '<option value="">All</option><option value="any">With a stage</option>' + Q.STAGES.map(function (s) { return '<option value="' + esc(s.code) + '">' + esc(s.letter + ' · ' + s.label) + '</option>'; }).join('') + '<option value="none">No stage</option>';
-    $('p14Status').innerHTML = '<option value="">All</option>' + Q.PORT_STATUS_FILTERS.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('');
+    // phase 21: the seven statuses (nap-29 codes); an older database keeps the stored values, shown with the new labels
+    $('p14Status').innerHTML = '<option value="">All</option>' + (p21Rights().types ? R21.FILTERS.map(function (f) { return '<option value="' + esc(f.code) + '">' + esc(f.label) + '</option>'; })
+      : Q.PORT_STATUS_FILTERS.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s === S.RELEASED ? 'Vacant (stored Released)' : R21.label(s)) + '</option>'; })).join('');
   }
   p14PortsSelects();
   p14QueueLoad(true); p14PortsLoad(true);
@@ -3821,7 +3883,7 @@ function p14PortsSelects() {
 }
 function p14PortRow(r, queue) {
   var k = Number(r.np) + ':' + Number(r.port), adm = P14S.r.pdsClear && p14PortsOn(), q = P14S.q, open = queue && q.open === r.box_id + '|' + k;
-  var cells = '<td><button type="button" class="linkish stencil" data-p14-open="' + esc(r.box_id) + '" data-p14-stc="' + esc(r.stencil) + '" title="Show on the Board">' + esc(r.stencil) + '</button></td><td>' + esc(r.barangay || '') + '</td><td>NP' + esc(r.np) + '</td><td>P' + esc(r.port) + '</td><td>' + esc(r.status) + '</td><td class="mono">' + esc(r.tag_acct || '') + '</td>';
+  var cells = '<td><button type="button" class="linkish stencil" data-p14-open="' + esc(r.box_id) + '" data-p14-stc="' + esc(r.stencil) + '" title="Show on the Board">' + esc(r.stencil) + '</button></td><td>' + esc(r.barangay || '') + '</td><td>NP' + esc(r.np) + '</td><td>P' + esc(r.port) + '</td><td>' + esc(R21.label(r.status, R21.typeOf(r))) + '</td><td class="mono">' + esc(r.tag_acct || '') + '</td>';
   if (queue) {
     return '<tr>' + cells + '<td>' + esc([r.pds_by || '', r.pds_at ? new Date(r.pds_at).toLocaleString() : ''].filter(Boolean).join(' · ')) + '</td><td class="rm">' + esc(r.pds_note || '') + '</td><td>' +
       (adm ? (open ? '' : '<button class="btn sm" type="button" data-p14-qrel="' + esc(r.box_id) + '|' + esc(k) + '" data-p14-stc="' + esc(r.stencil) + '">Validate and release</button> <button class="btn sm" type="button" data-p14-qnot="' + esc(r.box_id) + '|' + esc(k) + '">Not PDS</button>') : '<span class="meta">admin validates</span>') + '</td></tr>' +
@@ -4370,9 +4432,10 @@ function p16Draw() {
     : '<span class="pill p-' + (x.kind === 'installable' ? 'ok' : x.kind === 'unverified' ? 'unv' : esc(x.kind)) + '">' + esc(x.primary.label) + '</span>';
   var sec = x.second ? '<span class="pill p-' + (x.kind === 'installable' ? 'ok' : x.kind === 'unverified' ? 'unv' : esc(x.kind)) + '" title="Computed from the port readings">' + esc(x.second) + '</span>' : '';
   var stats = x.stats.map(function (s) { return '<span title="' + esc(s.hint || s.label) + '"><b>' + esc(s.n) + (s.of != null ? '<small style="font-weight:400;color:var(--muted)"> / ' + esc(s.of) + '</small>' : '') + '</b>' + esc(s.label) + '</span>'; }).join('');
-  var brk = x.full ? x.full.filter(function (k) { return k.n > 0; }).map(function (k) { return '<span class="s-' + PCLS[R16.CODES[k.code]] + '" title="' + esc(k.label) + '">' + esc(k.short) + ' ' + esc(k.n) + '</span>'; }).join('') : '';
+  // phase 21: the seven shown statuses (a phase 21 card is exact; an older card counts Released as Vacant)
+  var brk = x.full && x.ports ? x.ports.filter(function (k) { return k.n > 0; }).map(function (k) { return '<span class="s-' + esc(k.cls) + '" title="' + esc(k.label) + '">' + esc(k.short) + ' ' + esc(k.n) + '</span>'; }).join('') : '';
   var grid = x.grid.map(function (g) {
-    return '<div class="p16-npl"><b>NP' + esc(g.np) + '</b>' + g.dots.map(function (d) { return '<i class="p16-d c-' + esc(d.code) + (d.pds ? ' p16-pds' : '') + '" title="' + esc(d.title) + '"></i>'; }).join('') + '</div>';
+    return '<div class="p16-npl"><b>NP' + esc(g.np) + '</b>' + g.dots.map(function (d) { return '<i class="p16-d c-' + esc(d.code) + (d.type ? ' t-' + esc(d.type) : '') + (d.pds ? ' p16-pds' : '') + '" title="' + esc(d.title) + '"></i>'; }).join('') + '</div>';
   }).join('');
   var st = P16S.state, note = st === 'loading' ? 'Loading details…' : st === 'err' ? 'Details not available right now.' : st === 'gone' ? 'This NAP is no longer listed.' : '';
   el.innerHTML = '<div class="p16-h"><div><div class="p16-stc" id="p16T">' + esc(x.stencil) + '</div><div class="p16-sub">' + esc([x.barangay, x.street].filter(Boolean).join(' · ')) + '</div></div>' +
