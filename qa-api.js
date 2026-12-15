@@ -147,6 +147,63 @@
       overridePenalty: function (vid, amount, reason) { return rpc('override_penalty', { p_violation_id: vid, p_amount: amount == null ? null : Number(amount), p_reason: reason }); },
       offensePreview: function (contractor, codes) { return rpc('offense_preview', { p_contractor: contractor, p_codes: codes || [] }).then(function (d) { return d || {}; }); },
       recomputeOffenses: function () { return rpc('recompute_offenses'); },
+      // ----- monthly QA report (owner 2026-12-15): the raw rows qa-monthly-report.js tallies. Explicit columns, existing RLS. -----
+      // jobs completed in the Manila month · GSheet rows closed in the month · the unmatched JOs looked up in the other source (any
+      // month) · the audits of every JO · checklist items / violations / rectifications of the done audits · orgs · last sheet sync.
+      monthlyReportData: function (month) {
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ''))) return Promise.reject(new Error('Invalid month: ' + month));
+        var y = +month.slice(0, 4), m = +month.slice(5, 7), from = month + '-01', next = (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01';
+        var JOB = 'id,job_order_no,ibass_acct_no,subscriber,team,org_id,assigned_org_id,load_type,status,completed_at,deleted_at';
+        var SHEET = 'jo_no,acct_no,comp,subscriber_name,tran_type,jo_date_closed';
+        var AUD = 'id,source,job_id,jo_no,status,visit_status,assessment,inspector,assigned_to,inspected_at,remarks,total_violations,reinspection_of,rectification_id,updated_at,deleted_at';
+        var norm = function (v) { return String(v == null ? '' : v).trim().toUpperCase(); };
+        var isSlr = function (j) { return String(j.load_type || '').toUpperCase() === 'SLR-TICKET' || /^SLRT/i.test(String(j.id || '')); };
+        var uniq = function (a) { var seen = {}, out = []; a.forEach(function (x) { if (x && !seen[x]) { seen[x] = 1; out.push(x); } }); return out; };
+        // values in chunks of 150 per request, sequentially (URL length; PostgREST row cap is per request)
+        var inChunks = function (build, values) {
+          var out = [], parts = []; for (var i = 0; i < values.length; i += 150) parts.push(values.slice(i, i + 150));
+          return parts.reduce(function (p, part) { return p.then(function () { return unwrap(build(part)); }).then(function (rows) { out = out.concat(rows || []); }); }, Promise.resolve()).then(function () { return out; });
+        };
+        var d = { month: month };
+        return Promise.all([
+          pageAll(function () { return client.from('jobs').select(JOB).eq('status', 'completed').is('deleted_at', null).gte('completed_at', from + 'T00:00:00+08:00').lt('completed_at', next + 'T00:00:00+08:00').order('id'); }),
+          pageAll(function () { return qa().from('sheet_rows').select(SHEET).gte('jo_date_closed', from).lt('jo_date_closed', next).order('jo_no'); }),
+          unwrap(client.from('orgs').select('id,code,name')),
+          rpc('sync_status').catch(function () { return {}; }),
+          rpc('is_head').catch(function () { return false; })
+        ]).then(function (r) {
+          d.jobs = r[0] || []; d.sheetRows = r[1] || []; d.orgs = r[2] || []; d.lastSyncAt = (r[3] && r[3].last_sync_at) || null; d.sheetReadable = r[4] === true;
+          var work = d.jobs.filter(function (j) { return !isSlr(j); });
+          var foJo = {}, shJo = {};
+          work.forEach(function (j) { var k = norm(j.job_order_no); if (k) foJo[k] = 1; });
+          d.sheetRows.forEach(function (x) { var k = norm(x.jo_no); if (k) shJo[k] = 1; });
+          var sheetOnly = uniq(Object.keys(shJo).filter(function (k) { return !foJo[k]; }));
+          var foOnly = uniq(Object.keys(foJo).filter(function (k) { return !shJo[k]; }));
+          d._keys = uniq(Object.keys(foJo).concat(sheetOnly));
+          d._noJoIds = work.filter(function (j) { return !norm(j.job_order_no); }).map(function (j) { return j.id; });
+          return Promise.all([
+            inChunks(function (part) { return client.from('jobs').select(JOB).in('job_order_no', part); }, sheetOnly),
+            inChunks(function (part) { return qa().from('sheet_rows').select(SHEET).in('jo_no', part); }, foOnly)
+          ]);
+        }).then(function (r) {
+          d.jobsByJo = r[0]; d.sheetByJo = r[1];
+          return Promise.all([
+            inChunks(function (part) { return qa().from('audits').select(AUD).in('jo_no', part).is('deleted_at', null); }, d._keys),
+            inChunks(function (part) { return qa().from('audits').select(AUD).in('job_id', part).is('deleted_at', null); }, d._noJoIds)
+          ]);
+        }).then(function (r) {
+          var seen = {}; d.audits = r[0].concat(r[1]).filter(function (a) { if (seen[a.id]) return false; seen[a.id] = 1; return true; });
+          var doneIds = d.audits.filter(function (a) { return a.status === 'done'; }).map(function (a) { return a.id; });
+          return Promise.all([
+            inChunks(function (part) { return qa().from('audit_items').select('audit_id,item_id,result,remark').in('audit_id', part).limit(20000); }, doneIds),
+            inChunks(function (part) { return qa().from('audit_violations').select('audit_id,code,description,remark').in('audit_id', part).limit(20000); }, doneIds),
+            inChunks(function (part) { return qa().from('rectifications').select('id,audit_id,status,close_reason,rectified_at,deadline,deleted_at').in('audit_id', part); }, doneIds).catch(function () { return []; })
+          ]);
+        }).then(function (r) {
+          d.items = r[0]; d.violations = r[1]; d.rectifications = r[2]; delete d._keys; delete d._noJoIds;
+          return d;
+        });
+      },
       monthlyScorecard: function (month) { return rpc('monthly_scorecard', { p_month: month }).then(function (d) { return d || []; }); },
       monthViolations: function (month) { return rpc('month_violations', { p_month: month }).then(function (d) { return d || []; }); },
       noticesUnseen: function () { return rpc('notices_unseen').then(function (n) { return n || 0; }); },
