@@ -3195,15 +3195,23 @@ async function renderCompleted(){
   compJobs=await fetchCompleted(date);
   compPhotos={};
   try{ compPhotos=await fetchPhotosFor(compJobs.map(j=>j.id)); }catch(e){ body.innerHTML='<tr><td colspan="7" class="empty-cell">Photos could not be loaded — retry this day.</td></tr>'; showToast('❌ '+e.message); return; }
-  const totalPhotos=Object.values(compPhotos).reduce((a,b)=>a+b.length,0);
-  const val=compJobs.filter(j=>j.validated).length;
-  const ret=compJobs.filter(j=>!j.validated&&typeof QaSubscriberInfo!=='undefined'&&QaSubscriberInfo.returnState(j)==='returned').length;
-  $('#compTotal').textContent=compJobs.filter(j=>j.status==='completed').length;
-  $('#compValidated').textContent=val;
-  $('#compPending').textContent=compJobs.length-val-ret;
-  const _cr=$('#compReturned'); if(_cr) _cr.textContent=ret;
-  $('#compPhotos').textContent=totalPhotos;
+  paintCompStats();
   paintCompleted();
+}
+// SLI / SLR select of the QA Validation page (owner 2026-12-21: "i-filter mo na lang kung SLI or SLR — hindi masyado kailangan QA Validate
+// ang SLR"). SLR = a technician repair ticket; SLI = every other JO. It narrows what is SHOWN and counted on both tabs; Download ZIP,
+// Clear photos and Extract report are untouched and still cover the whole day / range.
+function compType(){ const el=$('#compType'); return el?el.value:''; }
+function compTypeOk(j){ return typeof QaNonCompliance==='undefined'||QaNonCompliance.typeOk(j&&j.load_type,compType()); }
+function paintCompStats(){
+  const list=compJobs.filter(compTypeOk);
+  const val=list.filter(j=>j.validated).length;
+  const ret=list.filter(j=>!j.validated&&typeof QaSubscriberInfo!=='undefined'&&QaSubscriberInfo.returnState(j)==='returned').length;
+  $('#compTotal').textContent=list.filter(j=>j.status==='completed').length;
+  $('#compValidated').textContent=val;
+  $('#compPending').textContent=list.length-val-ret;
+  const _cr=$('#compReturned'); if(_cr) _cr.textContent=ret;
+  $('#compPhotos').textContent=list.reduce((a,j)=>a+(compPhotos[j.id]||[]).length,0);
 }
 // QA Validation search (owner 2026-11-24): every word typed must appear somewhere in the row's searchable text — subscriber (and its
 // name parts), work order id, JO no., ticket no., IBASS account, team, area, contact no. Case-insensitive; extra spaces ignored.
@@ -3217,9 +3225,11 @@ function completedMatches(j,q){
 function paintCompleted(){
   const body=$('#completedBody'); if(!body) return;
   const sEl=$('#compSearch'), q=(sEl&&sEl.value)||'';
-  const rows=compJobs.filter(j=>completedMatches(j,q));
-  const cnt=$('#compSearchCount'); if(cnt) cnt.textContent=q.trim()?`${rows.length} of ${compJobs.length}`:'';
+  const typed=compJobs.filter(compTypeOk), tLabel=(typeof QaNonCompliance!=='undefined'&&compType())?QaNonCompliance.TYPE_LABEL[compType()]:'';
+  const rows=typed.filter(j=>completedMatches(j,q));
+  const cnt=$('#compSearchCount'); if(cnt) cnt.textContent=q.trim()?`${rows.length} of ${typed.length}`:(tLabel&&typed.length!==compJobs.length?`${typed.length} ${tLabel} · ${compJobs.length-typed.length} pa sa ibang uri`:'');
   if(!compJobs.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No completed jobs for this day.</td></tr>`;return}
+  if(!typed.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">Walang ${esc(tLabel)} na JO sa araw na ito — ${compJobs.length} ang nasa ibang uri (palitan ang “Uri ng JO”).</td></tr>`;return}
   if(!rows.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No match for “${esc(q.trim())}” on this day.</td></tr>`;return}
   body.innerHTML=rows.map(j=>{
     const n=(compPhotos[j.id]||[]).length;
@@ -3241,7 +3251,7 @@ function ncSetBadge(n){ ['qaNcBadge','ncTabCount'].forEach(id=>{ const b=documen
 async function refreshNcBadge(){
   if(!ncCanSee()||typeof QaNonCompliance==='undefined') return;
   try{
-    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?${QaNonCompliance.openCountQuery()}`,{method:'HEAD',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok(),Prefer:'count=exact'}});
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?${QaNonCompliance.openCountQuery(compType())}`,{method:'HEAD',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok(),Prefer:'count=exact'}});
     const m=/\/(\d+)$/.exec(r.headers.get('content-range')||''); if(r.ok&&m) ncSetBadge(Number(m[1]));
   }catch(_){}
 }
@@ -3257,6 +3267,7 @@ function ncInit(){
   $$('#compViewTabs [data-ncview]').forEach(b=>b.onclick=()=>{ ncSetView(b.dataset.ncview); renderCompleted(); });
   $('#ncState').onchange=paintNonCompliance; $('#ncOrg').onchange=paintNonCompliance; $('#ncSearch').oninput=paintNonCompliance;
   $('#ncRefresh').onclick=loadNonCompliance; $('#ncExcel').onclick=exportNonCompliance;
+  const ty=$('#compType'); if(ty) ty.onchange=()=>{ if(ncView.on) paintNonCompliance(); else { paintCompStats(); paintCompleted(); refreshNcBadge(); } };
   const u=window.dashUser||{};
   if(!u.is_super&&!dashCanEdit('completed')) ncSetView('nc');   // a view-only account (subcontractor console) opens on what its teams must fix
 }
@@ -3283,10 +3294,6 @@ async function loadNonCompliance(){
     try{ photos=await qaReportFetchLabels(jobsNc.filter(j=>QaNonCompliance.stateOf(j)!=='compliance').map(j=>j.id)); }catch(e){ ncView.photosOk=false; photos={}; }
     if(seq!==ncView.seq) return;
     ncView.rep=QaNonCompliance.build({jobs:jobsNc,photos,orgs:orgById,now:Date.now()});
-    const sel=$('#ncOrg'), keep=sel.value, cs=ncView.rep.contractors;
-    sel.innerHTML='<option value="">Lahat ng contractor</option>'+cs.map(c=>`<option value="${esc(c.key)}">${esc(c.name)} (${c.open})</option>`).join('');
-    sel.value=cs.some(c=>c.key===keep)?keep:''; sel.style.display=cs.length>1?'':'none';
-    ncSetBadge(ncView.rep.summary.open);
     paintNonCompliance();
     if(!ncView.photosOk) showToast('Hindi na-load ang listahan ng photo — makikita pa rin ang mga JO at ang sinabi ng QA.');
   }catch(e){
@@ -3296,15 +3303,21 @@ async function loadNonCompliance(){
     showToast('❌ '+(e.message||e));
   }
 }
-function ncFilters(){ return {state:$('#ncState').value,org:$('#ncOrg').value,q:$('#ncSearch').value}; }
+function ncFilters(){ return {state:$('#ncState').value,org:$('#ncOrg').value,q:$('#ncSearch').value,type:compType()}; }
 function paintNonCompliance(){
   const body=$('#ncBody'), rep=ncView.rep; if(!body||!rep) return;
-  const N=QaNonCompliance, f=ncFilters(), rows=N.filter(rep.rows,f), sum=N.summarize(N.filter(rep.rows,{org:f.org}));
+  const N=QaNonCompliance, sel=$('#ncOrg'), keep=sel.value, ofType=N.filter(rep.rows,{type:compType()});
+  // contractor list and badge are counted for the chosen SLI / SLR type
+  sel.innerHTML='<option value="">Lahat ng contractor</option>'+rep.contractors.map(c=>`<option value="${esc(c.key)}">${esc(c.name)} (${ofType.filter(r=>r.org===c.key&&r.state==='open').length})</option>`).join('');
+  sel.value=rep.contractors.some(c=>c.key===keep)?keep:''; sel.style.display=rep.contractors.length>1?'':'none';
+  ncSetBadge(N.summarize(ofType).open);
+  const f=ncFilters(), rows=N.filter(rep.rows,f), sum=N.summarize(N.filter(rep.rows,{org:f.org,type:f.type}));
   $('#ncOpen').textContent=sum.open; $('#ncResub').textContent=sum.resubmitted; $('#ncDone').textContent=sum.compliance; $('#ncAged').textContent=sum.aged;
   const many=rep.contractors.length>1; $('#ncOrgTh').style.display=many?'':'none';
   $('#ncCount').textContent=`${rows.length} JO`;
   if(!rows.length){
-    const none=!rep.rows.length?'Walang JO na ibinalik ng QA.':(f.state==='open'&&!f.q.trim()?'Walang Non Compliance na kailangang ayusin ngayon.':'Walang tumugma sa napili.');
+    const tl=f.type?N.TYPE_LABEL[f.type]+' na ':'';
+    const none=!rep.rows.length?'Walang JO na ibinalik ng QA.':(f.state==='open'&&!f.q.trim()&&!f.org?`Walang ${tl}Non Compliance na kailangang ayusin ngayon.`:'Walang tumugma sa napili.');
     body.innerHTML=`<tr><td colspan="8" class="empty-cell">${none}</td></tr>`; return;
   }
   const pill={open:'ret',resubmitted:'no',compliance:'yes'};
@@ -3347,7 +3360,7 @@ async function exportNonCompliance(){
   try{
     try{ await ensureXLSXStyle(); }catch(_){ throw new Error('Excel library failed to load'); }
     const c=rep.contractors.find(x=>x.key===f.org), scope=c?c.name:(rep.contractors.length===1?rep.contractors[0].name:'Lahat ng contractor');
-    const wb=QaValidationReport.toWorkbook(N.toSheets(rep,{rows,scope:scope+(f.state?' · '+N.LABEL[f.state]:''),asOf:N.when(Date.now())}));
+    const wb=QaValidationReport.toWorkbook(N.toSheets(rep,{rows,scope:scope+' · '+N.TYPE_LABEL[f.type||'']+(f.state?' · '+N.LABEL[f.state]:''),asOf:N.when(Date.now())}));
     const out=XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true});
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
     a.download=N.fileName(manilaToday()); document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);

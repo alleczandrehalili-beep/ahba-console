@@ -24,7 +24,7 @@
     .photo-grid .none{grid-column:1/-1;text-align:center;color:#9aa6a2;padding:30px;font-size:13px}
     .vbadge{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:4px 8px;font-size:8px;font-weight:700}
     .vbadge.yes{background:#e7f7ef;color:#11825f}.vbadge.no{background:#fff4e1;color:#b97a16}
-    .ncv-tabs{display:flex;gap:8px;margin:0 0 14px}.ncv-tabs button{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:700 12px 'DM Sans',sans-serif;display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+    .ncv-tabs{display:flex;gap:8px;margin:0 0 14px;align-items:center;flex-wrap:wrap}.ncv-tabs button{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:700 12px 'DM Sans',sans-serif;display:inline-flex;align-items:center;gap:7px;cursor:pointer}
     .ncv-tabs button.on{background:#0f3d2e;color:#fff;border-color:#0f3d2e}.ncv-tabs b{background:#ff775f;color:#fff;border-radius:20px;padding:2px 7px;font-size:10px}
     .ncv-sel{height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 10px;font:600 12px 'DM Sans',sans-serif;color:var(--ink)}
     #ncBody tr.ncv-row{cursor:pointer}#ncBody tr.ncv-row:hover td{background:#f7faf8}#ncBody tr.ncv-more td{background:#f6f8f6;padding:10px 16px}
@@ -401,6 +401,8 @@
         <div class="ncv-tabs" id="compViewTabs">
           <button type="button" class="on" data-ncview="daily">Daily log</button>
           <button type="button" data-ncview="nc">Non Compliance <b id="ncTabCount" style="display:none">0</b></button>
+          <label style="margin-left:auto;display:inline-flex;align-items:center;gap:8px;font:800 9px 'DM Sans',sans-serif;letter-spacing:.08em;color:#8a9894;text-transform:uppercase">Uri ng JO
+            <select id="compType" class="ncv-sel" title="SLI = new install (kasama ang Transfer / IPTV) · SLR = repair ticket ng technician"><option value="sli">SLI</option><option value="slr">SLR</option><option value="">SLI + SLR</option></select></label>
         </div>
         <div id="compDailyWrap">
         <div class="dispatch-stats">
