@@ -110,7 +110,8 @@
       if (f.district) $('#qf_district').value = f.district;
       fillBrgyOptions($('#qf_district'), $('#qf_brgy'), f.barangay);
       $('#qf_district').onchange = function () { fillBrgyOptions($('#qf_district'), $('#qf_brgy'), null); };
-      $('#qf_go').onclick = function () { S.filter = { status: $('#qf_status').value.split(','), contractor: $('#qf_contractor').value, kind: $('#qf_kind').value, district: $('#qf_district').value, barangay: $('#qf_brgy').value, from: $('#qf_from').value, to: $('#qf_to').value, q: $('#qf_q').value, page: 1 }; S.sel = {}; loadQueue(); };
+      $('#qf_go').onclick = function () { S.filter = { status: $('#qf_status').value.split(','), contractor: $('#qf_contractor').value, kind: $('#qf_kind').value, district: $('#qf_district').value, barangay: $('#qf_brgy').value, from: $('#qf_from').value, to: $('#qf_to').value, q: $('#qf_q').value, page: 1 }; S.sel = {}; loadQueue(); loadQueueStats(); };
+      $('#qf_kind').onchange = function () { $('#qf_go').click(); };   // the tiles and the list switch as soon as Subcon / In-house is chosen
       $('#qf_q').onkeydown = function (e) { if (e.key === 'Enter') $('#qf_go').click(); };
       $('#q_prev').onclick = function () { if (S.filter.page > 1) { S.filter.page--; loadQueue(); } };
       $('#q_next').onclick = function () { S.filter.page++; loadQueue(); };
@@ -153,15 +154,21 @@
     }
     // Assignment hook — host (console) uses it to fire the push notification. Never let a failing hook break the UI.
     function fireAssigned(inspector, date, count) { try { if (o.onAssigned && inspector && date) o.onAssigned({ inspector: inspector, date: date, count: count }); } catch (e) { } }
+    // Queue tiles. "Queued" and its aging follow the Subcon / In-house select of the filter bar (owner 2026-12-21): Subcon + in-house =
+    // the total, Subcon only = subcon only, In-house only = in-house only. The aging is counted by the database per bucket (exact, no
+    // 1000-row cap); 0-7 is the remainder, so the four buckets always add up to the Queued number beside them.
+    var KIND_TEXT = { '': 'Subcon + in-house (total)', subcon: 'Subcon only', inhouse: 'In-house only' };
     function loadQueueStats() {
-      var m = today().slice(0, 7) + '-01';
-      Promise.all([api.listAudits({ kind: 'subcon', from: m, pageSize: 1 }), api.listAudits({ kind: 'subcon', status: ['done'], from: m, pageSize: 1 }), api.listAudits({ status: ['queued'], pageSize: 1000 }), api.listAudits({ status: ['assigned', 'in_progress'], pageSize: 1 })]).then(function (r) {
-        var buckets = { '0-7': 0, '8-14': 0, '15-30': 0, '31+': 0 }; r[2].rows.forEach(function (a) { buckets[Core.agingBucket(daysSince(a.jo_date_closed))]++; });
-        var el = $('#cqQStats'); if (!el) return;
-        var agingLabel = 'Aging of queued (days since close)' + (r[2].total > r[2].rows.length ? ' (first ' + r[2].rows.length + ' of ' + r[2].total + ')' : '');
-        el.innerHTML = '<div class="cq-stat"><span>Subcon closed this month</span><strong>' + r[0].total + '</strong></div><div class="cq-stat"><span>Subcon inspected</span><strong>' + r[1].total + '</strong></div><div class="cq-stat' + (r[2].total > 50 ? ' warn' : '') + '"><span>Queued (not assigned)</span><strong>' + r[2].total + '</strong></div><div class="cq-stat"><span>Assigned / in progress</span><strong>' + r[3].total + '</strong></div>' +
-          '<div class="cq-stat' + (buckets['15-30'] + buckets['31+'] > 0 ? ' warn' : '') + '"><span>' + esc(agingLabel) + '</span><strong style="font-size:13px">0-7: ' + buckets['0-7'] + ' · 8-14: ' + buckets['8-14'] + ' · 15-30: ' + buckets['15-30'] + ' · 31+: ' + buckets['31+'] + '</strong></div>';
-      });
+      var m = today().slice(0, 7) + '-01', t = today(), kind = (S.filter && S.filter.kind) || '', seq = (S.qStatSeq = (S.qStatSeq || 0) + 1);
+      var queued = function (from, to) { return api.listAudits({ status: ['queued'], kind: kind, from: from, to: to, pageSize: 1 }); };
+      Promise.all([api.listAudits({ kind: 'subcon', from: m, pageSize: 1 }), api.listAudits({ kind: 'subcon', status: ['done'], from: m, pageSize: 1 }), queued(), api.listAudits({ status: ['assigned', 'in_progress'], pageSize: 1 }),
+        queued(addDays(t, -14), addDays(t, -8)), queued(addDays(t, -30), addDays(t, -15)), queued(null, addDays(t, -31))]).then(function (r) {
+        var el = $('#cqQStats'); if (!el || seq !== S.qStatSeq) return;   // a newer selection is already loading
+        var total = r[2].total, b = { '8-14': r[4].total, '15-30': r[5].total, '31+': r[6].total }; b['0-7'] = Math.max(0, total - b['8-14'] - b['15-30'] - b['31+']);
+        var scope = KIND_TEXT[kind] || kind;
+        el.innerHTML = '<div class="cq-stat"><span>Subcon closed this month</span><strong>' + r[0].total + '</strong></div><div class="cq-stat"><span>Subcon inspected</span><strong>' + r[1].total + '</strong></div><div class="cq-stat' + (total > 50 ? ' warn' : '') + '"><span>Queued (not assigned) — ' + esc(scope) + '</span><strong>' + total + '</strong></div><div class="cq-stat"><span>Assigned / in progress</span><strong>' + r[3].total + '</strong></div>' +
+          '<div class="cq-stat' + (b['15-30'] + b['31+'] > 0 ? ' warn' : '') + '"><span>Aging of queued — ' + esc(scope) + ' (days since close)</span><strong style="font-size:13px">Total: ' + total + ' · 0-7: ' + b['0-7'] + ' · 8-14: ' + b['8-14'] + ' · 15-30: ' + b['15-30'] + ' · 31+: ' + b['31+'] + '</strong></div>';
+      }).catch(function (e) { var el = $('#cqQStats'); if (el && seq === S.qStatSeq) el.innerHTML = '<div class="cq-stat warn"><span>Queue numbers</span><strong style="font-size:13px">Hindi na-load: ' + esc((e && e.message) || String(e)) + '</strong></div>'; });
     }
     function loadQueue() {
       var f = S.filter; $('#cqQTable').innerHTML = '<div class="cq-empty">Loading…</div>';
