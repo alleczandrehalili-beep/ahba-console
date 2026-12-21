@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-21.3';
+const APP_VERSION='2026-12-21.4';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -961,7 +961,7 @@ function openJobDetail(jobId){
 // ("replace photo") and the QA Validation modal ("Return JO (backjob)", owner 2026-10-22). Returns true when the JO was returned.
 async function returnJobToTeam(jobId,o){
   o=o||{};
-  const j=findJob(jobId)||(typeof compJobs!=='undefined'&&compJobs.find(x=>x.id===jobId))||null;
+  const j=findJob(jobId)||(typeof compJobs!=='undefined'&&compJobs.find(x=>x.id===jobId))||(typeof ncView!=='undefined'&&ncView.full[jobId])||null;
   if(!j||!j.team){ showToast('This JO has no team to return it to'); return false; }
   const raw=prompt(o.prompt||'Which photo must the team replace? (required — the team sees this)');
   if(raw===null) return false;
@@ -3184,6 +3184,8 @@ function completedValidationCell(j,canEdit){
   return `<span class="vbadge no">Pending</span>${st==='resubmitted'?`<div style="font-size:8px;color:#1d4f8a;margin-top:2px">re-submitted ${fmtWhen(j.qa_return_resolved_at)}</div>`:''}${canEdit?` <button class="assign-btn" data-validate="${j.id}" title="Mark this JO compliant (QA validate)">Compliance</button> <button class="assign-btn" data-return="${j.id}" style="background:#fde8e4;color:#c2503a" title="Non-compliant — return this JO to the team (backjob: missing details / photos)">↩ Non Compliance</button>`:''}`;
 }
 async function renderCompleted(){
+  ncInit(); if(ncView.on){ loadNonCompliance(); return; }   // Non Compliance view (all dates) takes the page; the day list loads when its tab is opened
+  refreshNcBadge();
   const dEl=$('#compDate'); if(dEl&&!dEl.value){dEl.value=manilaToday();dEl.onchange=renderCompleted;}
   const sEl=$('#compSearch'); if(sEl&&!sEl._wired){sEl._wired=true;sEl.oninput=paintCompleted;}   // search filters the loaded day as you type
   const _cb=$('#clearBtn'); if(_cb) _cb.style.display=dashCanEdit('completed')?'':'none';   // Clear photos = GC-only
@@ -3228,9 +3230,134 @@ function paintCompleted(){
   $$('#completedBody [data-unvalidate]').forEach(b=>b.onclick=()=>undoQaValidation(b.dataset.unvalidate,b));
   $$('#completedBody [data-return]').forEach(b=>b.onclick=async()=>{ const ok=await returnJobToTeam(b.dataset.return,{prompt:'Ano ang kulang? (details / photos — the team sees this)',button:b,buttonLabel:'↩ Non Compliance'}); if(ok) renderCompleted(); });   // owner 2026-10-22 buttons; renamed Compliance / Non Compliance (owner 2026-11-12)
 }
+// ---------- QA Validation · Non Compliance list (owner 2026-12-21) ----------
+// "Mas importante na makita ito ng mga console user": every JO that QA returned to the team, whatever its completion day, for every
+// console account that can open QA Validation. A subcontractor console user only gets their own org's JOs (jobs RLS) and opens the
+// page on this view; nothing here writes — the photo viewer's Compliance / Non Compliance buttons stay GC-only as before.
+const ncView={on:false,rep:null,full:{},open:{},seq:0,wired:false,photosOk:true};
+function ncCanSee(){ const u=window.dashUser; return !!(u&&(u.is_super||(Array.isArray(u.allowed_pages)&&u.allowed_pages.includes('completed')))); }
+function ncSetBadge(n){ ['qaNcBadge','ncTabCount'].forEach(id=>{ const b=document.getElementById(id); if(b){ b.textContent=n; b.style.display=n?'':'none'; } }); }
+// One HEAD count (zero rows) on sign-in and whenever the page reloads — never polled.
+async function refreshNcBadge(){
+  if(!ncCanSee()||typeof QaNonCompliance==='undefined') return;
+  try{
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?${QaNonCompliance.openCountQuery()}`,{method:'HEAD',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok(),Prefer:'count=exact'}});
+    const m=/\/(\d+)$/.exec(r.headers.get('content-range')||''); if(r.ok&&m) ncSetBadge(Number(m[1]));
+  }catch(_){}
+}
+function ncSetView(v){
+  ncView.on=(v==='nc');
+  const d=$('#compDailyWrap'), n=$('#compNcWrap'), t=$('#completedPage .toolbar-actions');
+  if(d) d.style.display=ncView.on?'none':''; if(n) n.style.display=ncView.on?'':'none'; if(t) t.style.display=ncView.on?'none':'';
+  $$('#compViewTabs [data-ncview]').forEach(b=>b.classList.toggle('on',(b.dataset.ncview==='nc')===ncView.on));
+}
+function ncInit(){
+  if(ncView.wired||!$('#compViewTabs')||typeof QaNonCompliance==='undefined') return;
+  ncView.wired=true;
+  $$('#compViewTabs [data-ncview]').forEach(b=>b.onclick=()=>{ ncSetView(b.dataset.ncview); renderCompleted(); });
+  $('#ncState').onchange=paintNonCompliance; $('#ncOrg').onchange=paintNonCompliance; $('#ncSearch').oninput=paintNonCompliance;
+  $('#ncRefresh').onclick=loadNonCompliance; $('#ncExcel').onclick=exportNonCompliance;
+  const u=window.dashUser||{};
+  if(!u.is_super&&!dashCanEdit('completed')) ncSetView('nc');   // a view-only account (subcontractor console) opens on what its teams must fix
+}
+async function ncFetchJobs(){
+  const rows=[];
+  for(let offset=0;;offset+=1000){
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?${QaNonCompliance.query()}&limit=1000&offset=${offset}`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    if(!r.ok) throw new Error(await qaReportHttpError(r,'Non Compliance list'));
+    const page=await r.json(); if(!Array.isArray(page)) throw new Error('Non Compliance list was unreadable');
+    rows.push(...page); if(page.length<1000) break;
+  }
+  return rows;
+}
+async function loadNonCompliance(){
+  const body=$('#ncBody'); if(!body||typeof QaNonCompliance==='undefined') return;
+  const seq=++ncView.seq;
+  body.innerHTML='<tr><td colspan="8" class="empty-cell">Loading…</td></tr>';
+  try{
+    try{ await ensureFreshTok(); }catch(_){}
+    if(!Object.keys(orgById||{}).length){ try{ await loadOrgMap(); }catch(_){} }
+    const jobsNc=await ncFetchJobs(); if(seq!==ncView.seq) return;
+    // photo labels only for the JOs still in play (with the team, or waiting for QA) — a validated JO needs no missing-photo list
+    let photos={}; ncView.photosOk=true;
+    try{ photos=await qaReportFetchLabels(jobsNc.filter(j=>QaNonCompliance.stateOf(j)!=='compliance').map(j=>j.id)); }catch(e){ ncView.photosOk=false; photos={}; }
+    if(seq!==ncView.seq) return;
+    ncView.rep=QaNonCompliance.build({jobs:jobsNc,photos,orgs:orgById,now:Date.now()});
+    const sel=$('#ncOrg'), keep=sel.value, cs=ncView.rep.contractors;
+    sel.innerHTML='<option value="">Lahat ng contractor</option>'+cs.map(c=>`<option value="${esc(c.key)}">${esc(c.name)} (${c.open})</option>`).join('');
+    sel.value=cs.some(c=>c.key===keep)?keep:''; sel.style.display=cs.length>1?'':'none';
+    ncSetBadge(ncView.rep.summary.open);
+    paintNonCompliance();
+    if(!ncView.photosOk) showToast('Hindi na-load ang listahan ng photo — makikita pa rin ang mga JO at ang sinabi ng QA.');
+  }catch(e){
+    if(seq!==ncView.seq) return;
+    ncView.rep=null; body.innerHTML=`<tr><td colspan="8" class="empty-cell">Hindi na-load ang listahan — pindutin ang Refresh.</td></tr>`;
+    ['ncOpen','ncResub','ncDone','ncAged'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent='—'; }); $('#ncCount').textContent='';
+    showToast('❌ '+(e.message||e));
+  }
+}
+function ncFilters(){ return {state:$('#ncState').value,org:$('#ncOrg').value,q:$('#ncSearch').value}; }
+function paintNonCompliance(){
+  const body=$('#ncBody'), rep=ncView.rep; if(!body||!rep) return;
+  const N=QaNonCompliance, f=ncFilters(), rows=N.filter(rep.rows,f), sum=N.summarize(N.filter(rep.rows,{org:f.org}));
+  $('#ncOpen').textContent=sum.open; $('#ncResub').textContent=sum.resubmitted; $('#ncDone').textContent=sum.compliance; $('#ncAged').textContent=sum.aged;
+  const many=rep.contractors.length>1; $('#ncOrgTh').style.display=many?'':'none';
+  $('#ncCount').textContent=`${rows.length} JO`;
+  if(!rows.length){
+    const none=!rep.rows.length?'Walang JO na ibinalik ng QA.':(f.state==='open'&&!f.q.trim()?'Walang Non Compliance na kailangang ayusin ngayon.':'Walang tumugma sa napili.');
+    body.innerHTML=`<tr><td colspan="8" class="empty-cell">${none}</td></tr>`; return;
+  }
+  const pill={open:'ret',resubmitted:'no',compliance:'yes'};
+  body.innerHTML=rows.map(r=>{
+    const under=r.state==='open'?`<div style="font-size:8px;font-weight:700;color:${r.days>=N.AGED_DAYS?'#c2503a':'#8a9894'};margin-top:2px">${r.days?r.days+' araw nang open':'ngayong araw'}</div>`
+      :r.state==='resubmitted'?`<div style="font-size:8px;color:#1d4f8a;margin-top:2px">re-submitted ${fmtWhen(r.resubmittedAt)}</div>`
+      :`<div style="font-size:8px;color:#11825f;margin-top:2px">compliance ${r.compliedAt?fmtWhen(r.compliedAt):''}</div>`;
+    const ph=r.missing==null?'—':`${r.uploaded} / ${r.required}${r.missing.length?`<div style="font-size:8px;font-weight:700;color:#c2503a;margin-top:2px">${r.missing.length} ang wala</div>`:''}`;
+    let more='';
+    if(ncView.open[r.id]){
+      const list=r.missing==null?`<span style="font-size:10px;color:#8a9894">${r.state==='compliance'?'Na-validate na ang JO na ito.':'Hindi na-load ang listahan ng photo.'}</span>`
+        :r.missing.length?`<div style="font-size:10px;color:#586965;margin-bottom:2px">Photo checklist — ${r.uploaded} sa ${r.required} ang may photo. Walang photo ang:</div>${r.missing.map(l=>`<span class="ncv-chip">${esc(l)}</span>`).join('')}`
+        :`<span style="font-size:10px;color:#586965">May photo ang lahat ng ${r.required} sa checklist — ang kailangang palitan ay ang nasa sinabi ng QA.</span>`;
+      more=`<tr class="ncv-more"><td colspan="8">${list}<div style="margin-top:8px"><button type="button" class="ncv-link" data-ncgallery="${esc(r.id)}">View photos</button></div></td></tr>`;
+    }
+    return `<tr class="ncv-row" data-ncrow="${esc(r.id)}"><td><strong>${esc(r.id)}</strong><div style="font-size:10px;margin-top:2px">${esc(r.name||'—')}</div><div style="font-size:8px;color:#8a9894">${r.acct?'Acct '+esc(r.acct):''}</div></td>`
+      +`<td style="${many?'':'display:none'}">${esc(r.contractor)}</td><td>${esc(r.team||'—')}</td><td>${fmtWhen(r.completedAt)}</td><td>${fmtWhen(r.returnedAt)}${under}</td>`
+      +`<td><div style="font-size:10px;color:#c2503a;max-width:260px">${esc(r.remarks||'—')}</div><div style="font-size:8px;color:#8a9894">${r.by?'by '+esc(r.by):''}</div></td><td>${ph}</td>`
+      +`<td><span class="vbadge ${pill[r.state]}" style="white-space:nowrap">${esc(r.label)}</span></td></tr>${more}`;
+  }).join('');
+  $$('#ncBody [data-ncrow]').forEach(tr=>tr.onclick=()=>{ const id=tr.dataset.ncrow; if(ncView.open[id]) delete ncView.open[id]; else ncView.open[id]=true; paintNonCompliance(); });
+  $$('#ncBody [data-ncgallery]').forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); ncOpenGallery(b.dataset.ncgallery,b); });
+}
+// The photo viewer needs the whole JO row (subscriber info); the list only carries a few columns, so the row is read when asked for.
+async function ncOpenGallery(jobId,btn){
+  if(btn){ btn.disabled=true; }
+  try{
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?select=*&id=eq.${encodeURIComponent(jobId)}&limit=1`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    if(!r.ok) throw new Error(await qaReportHttpError(r,'JO'));
+    const row=(await r.json())[0]; if(!row) throw new Error('JO was not found');
+    ncView.full[jobId]=row; openGallery(jobId);
+  }catch(e){ showToast('❌ '+(e.message||e)); }
+  finally{ if(btn) btn.disabled=false; }
+}
+async function exportNonCompliance(){
+  const rep=ncView.rep; if(!rep){ showToast('Hintaying ma-load ang listahan.'); return; }
+  const N=QaNonCompliance, f=ncFilters(), rows=N.filter(rep.rows,f);
+  if(!rows.length){ showToast('Walang JO sa napili — walang na-download.'); return; }
+  const btn=$('#ncExcel'); if(btn) btn.disabled=true;
+  try{
+    try{ await ensureXLSXStyle(); }catch(_){ throw new Error('Excel library failed to load'); }
+    const c=rep.contractors.find(x=>x.key===f.org), scope=c?c.name:(rep.contractors.length===1?rep.contractors[0].name:'Lahat ng contractor');
+    const wb=QaValidationReport.toWorkbook(N.toSheets(rep,{rows,scope:scope+(f.state?' · '+N.LABEL[f.state]:''),asOf:N.when(Date.now())}));
+    const out=XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download=N.fileName(manilaToday()); document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+    showToast(`Non Compliance list downloaded — ${rows.length} JO`);
+  }catch(e){ showToast('❌ Non Compliance Excel: '+(e.message||e)); }
+  finally{ if(btn) btn.disabled=false; }
+}
 async function openGallery(jobId){
   const seq=(openGallery._seq||0)+1;openGallery._seq=seq;
-  const j=compJobs.find(x=>x.id===jobId)||{};
+  const j=compJobs.find(x=>x.id===jobId)||ncView.full[jobId]||{};
   $('#photoTitle').textContent=`${jobId} · ${j.subscriber||''}`;
   $('#photoSub').textContent='Loading current photos…';$('#photoGrid').innerHTML='<div class="none">Loading current photos…</div>';
   const _SI=(typeof QaSubscriberInfo!=='undefined')?QaSubscriberInfo:null;
@@ -5539,6 +5666,7 @@ async function onDashLogin(email){
   fetch(`${SUPA_URL}/rest/v1/dashboard_users?username=eq.${encodeURIComponent(u.username)}`,{method:'PATCH',headers:DH(),body:JSON.stringify({last_login:new Date().toISOString()})}).catch(()=>{});
   if(u.must_change){ showDashGate('#dashPwGate'); return; }
   hideDashGates(); applyAccess(u); loadOrgMap();   // load orgs AFTER auth so the GC org filter can populate
+  refreshNcBadge();   // QA Validation nav badge: JOs that QA returned and are still with the team (own org only for a subcontractor)
   opsHealthBanner();   // superadmin: ipakita kung may pumalyang daily ops health check
 }
 // Can the logged-in user EDIT this page? Superadmin = always; others need the page in edit_pages.

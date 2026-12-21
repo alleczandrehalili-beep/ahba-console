@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=2026-12-21.3" />
+  <link rel="stylesheet" href="styles.css?v=2026-12-21.4" />
   <style>
     #mapCanvas{height:356px;position:relative;overflow:hidden}
     #leafletMap{position:absolute;inset:0;z-index:1}
@@ -24,6 +24,12 @@
     .photo-grid .none{grid-column:1/-1;text-align:center;color:#9aa6a2;padding:30px;font-size:13px}
     .vbadge{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:4px 8px;font-size:8px;font-weight:700}
     .vbadge.yes{background:#e7f7ef;color:#11825f}.vbadge.no{background:#fff4e1;color:#b97a16}
+    .ncv-tabs{display:flex;gap:8px;margin:0 0 14px}.ncv-tabs button{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:700 12px 'DM Sans',sans-serif;display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+    .ncv-tabs button.on{background:#0f3d2e;color:#fff;border-color:#0f3d2e}.ncv-tabs b{background:#ff775f;color:#fff;border-radius:20px;padding:2px 7px;font-size:10px}
+    .ncv-sel{height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 10px;font:600 12px 'DM Sans',sans-serif;color:var(--ink)}
+    #ncBody tr.ncv-row{cursor:pointer}#ncBody tr.ncv-row:hover td{background:#f7faf8}#ncBody tr.ncv-more td{background:#f6f8f6;padding:10px 16px}
+    .ncv-chip{display:inline-block;font-size:9px;font-weight:700;padding:3px 7px;border-radius:8px;border:1px solid #f0c4b9;color:#c2503a;background:#fff;margin:3px 4px 0 0}
+    .ncv-link{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 9px;font:700 10px 'DM Sans',sans-serif;color:#0f3d2e;cursor:pointer}
     .form-sec{font:800 10px Manrope;letter-spacing:.1em;text-transform:uppercase;color:#107b5e;border-bottom:1px solid var(--line,#e3e8e2);padding-bottom:6px;margin-top:6px}
     #orderModal.modal{width:min(760px,calc(100% - 30px))}
     .info-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}
@@ -163,7 +169,7 @@
         <button type="button" class="nav-group-head" data-grp="qa" aria-expanded="false"><i data-icon="check"></i><span>QA Operations</span><b class="grp-badge" style="display:none">0</b><i class="grp-chev">▸</i></button>
         <div class="nav-group" data-grpbody="qa">
           <button class="nav-item" data-page="qaaudit"><i data-icon="check"></i><span>QA Audit</span><b id="qaBadge" style="display:none">0</b></button>
-          <button class="nav-item" data-page="completed"><i data-icon="check"></i><span>QA Validation</span></button>
+          <button class="nav-item" data-page="completed"><i data-icon="check"></i><span>QA Validation</span><b id="qaNcBadge" style="display:none" title="Non Compliance — mga JO na ibinalik ng QA at nasa team pa">0</b></button>
           <button class="nav-item" data-page="qafindings"><i data-icon="check"></i><span>QA Findings</span><b id="qaFindBadge" style="display:none">0</b></button>
         </div>
         <!-- NAP VIEW (owner 2026-10-15): HINDI page — link papunta sa NAP Dashboard sa BAGONG browser tab. Kita lang sa GC console
@@ -392,6 +398,11 @@
             <button class="secondary-btn" id="clearBtn" style="white-space:nowrap;color:#c2503a;border-color:#f0c4b9"><i data-icon="close"></i>Clear photos</button>
           </div>
         </div>
+        <div class="ncv-tabs" id="compViewTabs">
+          <button type="button" class="on" data-ncview="daily">Daily log</button>
+          <button type="button" data-ncview="nc">Non Compliance <b id="ncTabCount" style="display:none">0</b></button>
+        </div>
+        <div id="compDailyWrap">
         <div class="dispatch-stats">
           <div class="small-stat"><span>Completed (this day)</span><strong id="compTotal">0</strong></div>
           <div class="small-stat"><span>Validated</span><strong id="compValidated">0</strong></div>
@@ -403,6 +414,28 @@
           <div class="filter-row"><div><h2 style="font:800 13px Manrope;margin:0">Daily completed log</h2><p style="font-size:10px;color:#8a9894;margin:4px 0 0">Tip: Download the ZIP archive first, then Clear photos to free up cloud storage. Job records are kept.</p></div><div style="display:flex;align-items:center;gap:10px;margin-left:auto"><span id="compSearchCount" style="font-size:10px;font-weight:700;color:#8a9894;white-space:nowrap"></span><div class="search-box" style="min-width:280px"><i data-icon="search"></i><input id="compSearch" type="search" placeholder="Search subscriber, WO / JO no., account, team…" autocomplete="off"></div></div></div>
           <div class="table-wrap"><table><thead><tr><th>Work order</th><th>Team</th><th>Subscriber</th><th>Area</th><th>Completed</th><th>Photos</th><th>Validation</th></tr></thead><tbody id="completedBody"></tbody></table></div>
         </article>
+        </div>
+        <div id="compNcWrap" style="display:none">
+          <div class="dispatch-stats">
+            <div class="small-stat"><span title="Ibinalik ng QA at nasa team pa — kailangang ayusin">Non Compliance (open)</span><strong id="ncOpen" style="color:#c2503a">0</strong></div>
+            <div class="small-stat"><span title="Naayos na ng team, hinihintay ang validation ng QA">Re-submitted (for QA)</span><strong id="ncResub">0</strong></div>
+            <div class="small-stat"><span>Naging Compliance</span><strong id="ncDone">0</strong></div>
+            <div class="small-stat"><span>Open nang 2 araw pataas</span><strong id="ncAged">0</strong></div>
+          </div>
+          <article class="panel full-table">
+            <div class="filter-row" style="gap:10px;flex-wrap:wrap;align-items:center"><div><h2 style="font:800 13px Manrope;margin:0">Non Compliance — mga JO na ibinalik ng QA</h2><p style="font-size:10px;color:#8a9894;margin:4px 0 0" id="ncHint">Lahat ng petsa. Pindutin ang isang JO para makita kung aling photo ang wala.</p></div>
+              <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+                <span id="ncCount" style="font-size:10px;font-weight:700;color:#8a9894;white-space:nowrap"></span>
+                <select id="ncOrg" class="ncv-sel" style="display:none" aria-label="Contractor"></select>
+                <select id="ncState" class="ncv-sel" aria-label="Status"><option value="open">Non Compliance</option><option value="resubmitted">Re-submitted</option><option value="compliance">Compliance</option><option value="">Lahat</option></select>
+                <div class="search-box" style="min-width:220px"><i data-icon="search"></i><input id="ncSearch" type="search" placeholder="Search WO, account, subscriber, team…" autocomplete="off"></div>
+                <button class="secondary-btn" id="ncRefresh" style="white-space:nowrap" type="button">Refresh</button>
+                <button class="secondary-btn" id="ncExcel" style="white-space:nowrap" type="button" title="Excel ng listahang nakikita ngayon"><i data-icon="arrow"></i>Extract Excel</button>
+              </div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Work order · Subscriber</th><th id="ncOrgTh">Contractor</th><th>Team</th><th>Date completed</th><th>Date returned</th><th>Ano ang kulang (QA)</th><th>Photos</th><th>Status</th></tr></thead><tbody id="ncBody"></tbody></table></div>
+          </article>
+        </div>
       </section>
 
       <section id="validationPage" class="page">
@@ -879,21 +912,21 @@
   <div class="toast" id="toast"><i data-icon="check"></i><span>Saved successfully</span></div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <!-- xlsx (~900KB) + jszip are lazy-loaded on first use via ensureXLSX()/ensureJSZip() in app.js — kept off the initial render path -->
-  <script src="qa-wims-export.js?v=2026-12-21.3"></script>
-  <script src="qa-photo-corrections.js?v=2026-12-21.3"></script>
-  <script src="hr-core.js?v=2026-12-21.3"></script>
-  <script src="hr-api.js?v=2026-12-21.3"></script>
-  <script src="hr-attendance-import.js?v=2026-12-21.3"></script>
-  <script src="hr-sheets.js?v=2026-12-21.3"></script>
-  <script src="console-hr.js?v=2026-12-21.3"></script>
-  <script src="hr-entry.js?v=2026-12-21.3"></script>
-  <script src="console-sli-reports.js?v=2026-12-21.3"></script>
-  <script src="app.js?v=2026-12-21.3"></script>
+  <script src="qa-wims-export.js?v=2026-12-21.4"></script>
+  <script src="qa-photo-corrections.js?v=2026-12-21.4"></script>
+  <script src="hr-core.js?v=2026-12-21.4"></script>
+  <script src="hr-api.js?v=2026-12-21.4"></script>
+  <script src="hr-attendance-import.js?v=2026-12-21.4"></script>
+  <script src="hr-sheets.js?v=2026-12-21.4"></script>
+  <script src="console-hr.js?v=2026-12-21.4"></script>
+  <script src="hr-entry.js?v=2026-12-21.4"></script>
+  <script src="console-sli-reports.js?v=2026-12-21.4"></script>
+  <script src="app.js?v=2026-12-21.4"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="ahba-cloud.js?v=2026-12-21.3"></script>
+  <script src="ahba-cloud.js?v=2026-12-21.4"></script>
   <!-- QA Audit (field inspections) — pure modules, mounted lazily by initQA() when the QA Audit page is opened -->
-  <script src="qa-core.js?v=2026-12-21.3"></script><script src="qa-subscriber-info.js?v=2026-12-21.3"></script><script src="qa-monthly-report.js?v=2026-12-21.3"></script><script src="qa-validation-report.js?v=2026-12-21.3"></script><script src="qa-api.js?v=2026-12-21.3"></script><script src="console-qa.js?v=2026-12-21.3"></script><script src="console-qa-findings.js?v=2026-12-21.3"></script>
-  <script src="fms-core.js?v=2026-12-21.3"></script><script src="fms-api.js?v=2026-12-21.3"></script><script src="console-fms.js?v=2026-12-21.3"></script>
-  <script src="sat-data.js?v=2026-12-21.3"></script><script src="console-sat.js?v=2026-12-21.3"></script>
+  <script src="qa-core.js?v=2026-12-21.4"></script><script src="qa-subscriber-info.js?v=2026-12-21.4"></script><script src="qa-monthly-report.js?v=2026-12-21.4"></script><script src="qa-validation-report.js?v=2026-12-21.4"></script><script src="qa-noncompliance.js?v=2026-12-21.4"></script><script src="qa-api.js?v=2026-12-21.4"></script><script src="console-qa.js?v=2026-12-21.4"></script><script src="console-qa-findings.js?v=2026-12-21.4"></script>
+  <script src="fms-core.js?v=2026-12-21.4"></script><script src="fms-api.js?v=2026-12-21.4"></script><script src="console-fms.js?v=2026-12-21.4"></script>
+  <script src="sat-data.js?v=2026-12-21.4"></script><script src="console-sat.js?v=2026-12-21.4"></script>
 </body>
 </html>
