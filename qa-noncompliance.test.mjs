@@ -92,8 +92,8 @@ test('Excel: one sheet, header row 5, account number stays text, statuses styled
   assert.deepEqual(N.toSheets(rep, { rows: N.filter(rep.rows, { state: 'open' }) })[0].cells.length, 6);
 });
 
-test('SLI / SLR: SLR = repair ticket, SLI = everything else; the filter and the badge count follow the choice', () => {
-  assert.deepEqual([null, undefined, '', 'SLI', 'Transfer', 'IPTV', 'SLR-TICKET'].map(N.typeOf), ['sli', 'sli', 'sli', 'sli', 'sli', 'sli', 'slr']);
+test('SLI / SLR: SLR = repair (ticket or office-loaded), SLI = everything else; the filter and the badge count follow the choice', () => {
+  assert.deepEqual([null, undefined, '', 'SLI', 'Transfer', 'IPTV', 'Migration', 'SLR-TICKET', 'SLR', 'slr'].map(N.typeOf), ['sli', 'sli', 'sli', 'sli', 'sli', 'sli', 'sli', 'slr', 'slr', 'slr']);
   assert.deepEqual([N.typeOk('SLR-TICKET', 'sli'), N.typeOk('SLR-TICKET', 'slr'), N.typeOk('SLR-TICKET', ''), N.typeOk(null, 'sli'), N.typeOk(null, 'slr'), N.typeOk('IPTV', undefined)], [false, true, true, true, false, true]);
   const rep = N.build({ now: NOW, orgs: ORGS, jobs: [job(1, OPEN), job(2, { ...OPEN, org_id: 'gc', load_type: 'SLR-TICKET' }), job(3, { ...OPEN, load_type: 'Transfer' }), job(4, { ...OPEN, org_id: 'gc', load_type: 'SLR-TICKET', validated: true })] });
   assert.deepEqual(N.filter(rep.rows, { type: 'sli' }).map(r => r.id), ['WO-ZZ-1', 'WO-ZZ-3']);
@@ -102,8 +102,8 @@ test('SLI / SLR: SLR = repair ticket, SLI = everything else; the filter and the 
   assert.equal(N.filter(rep.rows, { type: '' }).length, 4);
   assert.deepEqual(N.summarize(N.filter(rep.rows, { type: 'sli' })), { open: 2, resubmitted: 0, compliance: 0, total: 2, aged: 2 });
   const base = 'select=id&qa_returned_at=not.is.null&qa_return_resolved_at=is.null&validated=not.is.true&deleted_at=is.null';
-  assert.equal(N.openCountQuery('sli'), base + '&or=(load_type.is.null,load_type.neq.SLR-TICKET)');
-  assert.equal(N.openCountQuery('slr'), base + '&load_type=eq.SLR-TICKET');
+  assert.equal(N.openCountQuery('sli'), base + '&or=(load_type.is.null,load_type.not.ilike.SLR*)');
+  assert.equal(N.openCountQuery('slr'), base + '&load_type=ilike.SLR*');
   assert.equal(N.openCountQuery(''), base);
   assert.deepEqual(N.TYPE_LABEL, { sli: 'SLI', slr: 'SLR', '': 'SLI + SLR' });
 });

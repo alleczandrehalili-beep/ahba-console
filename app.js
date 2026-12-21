@@ -3199,7 +3199,7 @@ async function renderCompleted(){
   paintCompleted();
 }
 // SLI / SLR select of the QA Validation page (owner 2026-12-21: "i-filter mo na lang kung SLI or SLR — hindi masyado kailangan QA Validate
-// ang SLR"). SLR = a technician repair ticket; SLI = every other JO. It narrows what is SHOWN and counted on both tabs; Download ZIP,
+// ang SLR"). SLR = a repair JO (load_type SLR-TICKET or SLR); SLI = every other JO. It narrows what is SHOWN and counted on both tabs; Download ZIP,
 // Clear photos and Extract report are untouched and still cover the whole day / range.
 function compType(){ const el=$('#compType'); return el?el.value:''; }
 function compTypeOk(j){ return typeof QaNonCompliance==='undefined'||QaNonCompliance.typeOk(j&&j.load_type,compType()); }
