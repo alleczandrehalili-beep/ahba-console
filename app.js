@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-21.2';
+const APP_VERSION='2026-12-21.3';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -3179,7 +3179,7 @@ async function openQaPhotoHistory(job,photo){
 // Returned to team (remarks · by · when; no Validate while the team works on it), Validated. A re-completed return shows a re-submitted note.
 function completedValidationCell(j,canEdit){
   const st=(typeof QaSubscriberInfo!=='undefined')?QaSubscriberInfo.returnState(j):'none';
-  if(j.validated) return `<span class="vbadge yes">Validated</span><div style="font-size:8px;color:#8a9894;margin-top:2px">${j.validated_by?('by '+esc(j.validated_by)):''}${j.validated_at?((j.validated_by?' · ':'')+fmtWhen(j.validated_at)):''}</div>`;
+  if(j.validated) return `<span class="vbadge yes">Validated</span><div style="font-size:8px;color:#8a9894;margin-top:2px">${j.validated_by?('by '+esc(j.validated_by)):''}${j.validated_at?((j.validated_by?' · ':'')+fmtWhen(j.validated_at)):''}</div>${canEdit?` <button class="assign-btn" data-unvalidate="${esc(j.id)}" style="margin-top:4px;background:#fff;color:#8a6100;border-color:#ecd9a6" title="Napindot nang hindi sinasadya? Ibalik ang JO sa Pending (kailangan ng dahilan; nakatala sa history ng JO)">↶ Undo validation</button>`:''}`;
   if(st==='returned') return `<span class="vbadge ret">Returned to team</span><div style="font-size:8px;color:#c2503a;margin-top:2px">${esc(j.qa_return_remarks||'')}</div><div style="font-size:8px;color:#8a9894">${j.qa_returned_by?('by '+esc(j.qa_returned_by)):''}${j.qa_returned_at?((j.qa_returned_by?' · ':'')+fmtWhen(j.qa_returned_at)):''}</div>`;
   return `<span class="vbadge no">Pending</span>${st==='resubmitted'?`<div style="font-size:8px;color:#1d4f8a;margin-top:2px">re-submitted ${fmtWhen(j.qa_return_resolved_at)}</div>`:''}${canEdit?` <button class="assign-btn" data-validate="${j.id}" title="Mark this JO compliant (QA validate)">Compliance</button> <button class="assign-btn" data-return="${j.id}" style="background:#fde8e4;color:#c2503a" title="Non-compliant — return this JO to the team (backjob: missing details / photos)">↩ Non Compliance</button>`:''}`;
 }
@@ -3221,10 +3221,11 @@ function paintCompleted(){
   if(!rows.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No match for “${esc(q.trim())}” on this day.</td></tr>`;return}
   body.innerHTML=rows.map(j=>{
     const n=(compPhotos[j.id]||[]).length;
-    return `<tr><td><strong>${j.id}</strong></td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td></tr>`;
+    return `<tr><td><strong>${j.id}</strong></td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td></tr>`;
   }).join('');
   $$('#completedBody [data-gallery]').forEach(b=>b.onclick=()=>openGallery(b.dataset.gallery));
   $$('#completedBody [data-validate]').forEach(b=>b.onclick=()=>validateJob(b.dataset.validate));
+  $$('#completedBody [data-unvalidate]').forEach(b=>b.onclick=()=>undoQaValidation(b.dataset.unvalidate,b));
   $$('#completedBody [data-return]').forEach(b=>b.onclick=async()=>{ const ok=await returnJobToTeam(b.dataset.return,{prompt:'Ano ang kulang? (details / photos — the team sees this)',button:b,buttonLabel:'↩ Non Compliance'}); if(ok) renderCompleted(); });   // owner 2026-10-22 buttons; renamed Compliance / Non Compliance (owner 2026-11-12)
 }
 async function openGallery(jobId){
@@ -3274,6 +3275,43 @@ async function validateJob(jobId){
     const cj=compJobs.find(x=>x.id===jobId); if(cj){ cj.validated=true; cj.validated_at=now; cj.validated_by=who; }
     showToast(`${jobId} validated (by ${who})`); renderCompleted();
   }catch(e){showToast('❌ QA validation did not save — '+e.message+' — try again.')}
+}
+// ↶ Undo validation (owner 2026-12-21): a validator pressed Compliance on a JO by mistake. Puts the JO back to Pending (the
+// Compliance / Non Compliance buttons return). A reason is required and is written to the JO history with who undid it and who
+// had validated it. Changes nothing else: completion date, return fields and photos stay as they are.
+const _undoValBusy=new Set();
+async function undoQaValidation(jobId,btn){
+  if(!dashCanEdit('completed')){ showToast('QA validation is GC-only'); return; }
+  const j=compJobs.find(x=>x.id===jobId);
+  if(!j||!j.validated){ showToast('This JO is not validated'); return; }
+  if(_undoValBusy.has(jobId)) return;
+  const raw=prompt(`I-undo ang validation ng ${jobId}?\n\nBabalik ito sa Pending. Bakit ia-undo? (required — nakatala sa history ng JO)`);
+  if(raw===null) return;
+  const reason=String(raw).trim();
+  if(!reason){ showToast('Kailangan ng dahilan — walang binago'); return; }
+  const who=(window.dashUser&&(window.dashUser.display_name||window.dashUser.username))||'Console';
+  const H={apikey:SUPA_KEY,Authorization:'Bearer '+dashTok(),'Content-Type':'application/json'}, id=encodeURIComponent(jobId);
+  _undoValBusy.add(jobId); const label=btn?btn.textContent:''; if(btn){ btn.disabled=true; btn.textContent='Undoing…'; }
+  try{
+    await ensureFreshTok(); H.Authorization='Bearer '+dashTok();
+    const fr=await fetch(`${SUPA_URL}/rest/v1/jobs?select=id,validated,validated_by,history&id=eq.${id}&limit=1`,{headers:H});
+    if(!fr.ok) throw new Error('HTTP '+fr.status);
+    const cur=(await fr.json())[0];
+    if(!cur) throw new Error('JO could not be loaded');
+    if(!cur.validated){ showToast(`${jobId} is already not validated — list reloaded`); renderCompleted(); return; }
+    const now=new Date().toISOString();
+    const history=appendHistory(cur.history,`↶ QA validation undone by ${who} (was validated by ${cur.validated_by||'—'}) — ${reason}`);
+    // validated=is.true in the filter: if someone else already undid it, 0 rows change and nothing is overwritten
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?id=eq.${id}&validated=is.true&select=id,validated`,{method:'PATCH',headers:{...H,Prefer:'return=representation'},body:JSON.stringify({validated:false,validated_at:null,validated_by:null,history,updated_at:now})});
+    if(!r.ok){ let t=''; try{ t=(await r.text()).slice(0,140); }catch(_){} throw new Error('HTTP '+r.status+(t?' · '+t:'')); }
+    const rows=await r.json();
+    if(!Array.isArray(rows)||rows.length!==1||rows[0].validated!==false) throw new Error('the JO was not changed (0 rows) — reload and check its status');
+    const upd={validated:false,validated_at:null,validated_by:null,history,updated_at:now};
+    Object.assign(j,upd); const live=findJob(jobId); if(live) Object.assign(live,upd,{updatedAt:now});
+    showToast(`${jobId} — validation undone, back to Pending`);
+    renderCompleted();
+  }catch(e){ showToast('❌ Undo validation did not save — '+(e.message||e)); if(btn){ btn.disabled=false; btn.textContent=label; } }
+  finally{ _undoValBusy.delete(jobId); }
 }
 let qaArchiveBusy=false;
 function qaArchiveJobType(job){

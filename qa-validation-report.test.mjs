@@ -104,8 +104,9 @@ test('toSheets: SUMMARY first, one sheet per contractor, the summary numbers agr
   assert.deepEqual([cell(gc, 6, 4).v, cell(gc, 6, 32).v, cell(gc, 6, 34).v, cell(gc, 6, 35).v], ['ZZ-1', 26, 0, 'COMPLIANCE']);
   assert.deepEqual([cell(gc, 7, 9).v, cell(gc, 7, 9).s, cell(gc, 7, 34).v, cell(gc, 7, 34).s], [R.NO, 'no', 1, 'bad']);
   assert.equal(typeof cell(gc, 6, 1).v, 'string', 'the account number stays text');
-  assert.deepEqual(gc.autofilter, { r1: 5, c1: 0, r2: 8, c2: 36 });
-  assert.equal(gc.cols.length, 37);
+  assert.deepEqual(gc.autofilter, { r1: 5, c1: 0, r2: 8, c2: 38 });
+  assert.equal(gc.cols.length, 39);
+  assert.deepEqual([36, 37, 38].map(c => cell(gc, 5, c).v), ['DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS']);
   // summary: GC = 3 JO, 1 complete, 2 with missing; subcon = 1 JO complete
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(c => cell(sum, 5, c).v), ['GC (AHBA)', 3, 1, 2, 1 / 3, 1, 1, 1]);
   assert.deepEqual([1, 2, 3, 4].map(c => cell(sum, 6, c).v), ['ZZ SUBCON', 1, 1, 0]);
@@ -129,7 +130,7 @@ test('toWorkbook: text stays text, numbers stay numbers, merges / widths / filte
   assert.equal(gc.G6.s.alignment.textRotation, 90); assert.equal(gc['!rows'][5].hpt, 215);
   assert.equal(gc.G7.v, R.YES); assert.equal(gc.G8.v, R.NO); assert.equal(gc.G8.s.font.color.rgb, 'B23A26');
   assert.deepEqual([gc.AJ7.v, gc.AJ8.v], ['COMPLIANCE', 'PENDING']);
-  assert.equal(gc['!ref'], 'A1:AK8'); assert.equal(gc['!autofilter'].ref, 'A6:AK8'); assert.equal(gc['!cols'].length, 37);
+  assert.equal(gc['!ref'], 'A1:AM8'); assert.equal(gc['!autofilter'].ref, 'A6:AM8'); assert.equal(gc['!cols'].length, 39);
   assert.ok(gc['!merges'].some(m => m.s.r === 4 && m.s.c === 6 && m.e.c === 31), 'PHOTO ATTACHMENT CHECKLIST spans the 26 columns');
   assert.deepEqual([sum.F6.t, sum.F6.v, sum.F6.z], ['n', 0.5, '0%']);
   for (const ws of Object.values(wb.Sheets)) for (const [k, c] of Object.entries(ws)) if (k[0] !== '!') { assert.ok(c.s && c.s.font && c.s.font.name === 'Arial', k); assert.ok(c.t === 's' || c.t === 'n'); }
@@ -144,4 +145,24 @@ test('rangeQuery mirrors the page rule over a Manila range, never selects *, and
   assert.doesNotMatch(q, /\+/, 'no raw + (it would be read as a space)');
   assert.equal(R.fileName('2026-12-15', '2026-12-20'), 'AHBA_QA_Validation_Report_2026-12-15_to_2026-12-20.xlsx');
   assert.equal(R.fileName('2026-12-18', '2026-12-18'), 'AHBA_QA_Validation_Report_2026-12-18.xlsx');
+});
+
+test('one date of completion: it is the first completion and stays put; the return and the compliance have their own dates', () => {
+  const first = '2026-12-14T08:47:00Z';                                           // Dec 14, 4:47 PM Manila
+  const jobs = [
+    job('ZZ-R1', { completed_at: first, updated_at: '2026-12-16T08:26:00Z', qa_returned_at: '2026-12-16T01:00:00Z', qa_returned_by: 'ZZ_QA', qa_return_remarks: 'ZZ kulang' }),
+    job('ZZ-R2', { completed_at: first, updated_at: '2026-12-18T03:00:00Z', qa_returned_at: '2026-12-16T01:00:00Z', qa_return_resolved_at: '2026-12-17T02:30:00Z', validated: true, validated_at: '2026-12-18T03:00:00Z' }),
+    job('ZZ-R3', { completed_at: first, validated: false, validated_at: '2026-12-15T03:00:00Z' }),
+    job('SLRT-ZZ-9', { load_type: 'SLR-TICKET', completed_at: first, validated: true, validated_at: '2026-12-15T03:00:00Z' })];
+  const rep = R.build({ jobs, photos: {}, orgs: ORGS, from: '2026-12-14', to: '2026-12-14' }), rows = Object.fromEntries(rep.contractors[0].install.map(x => [x.id, x]));
+  for (const id of ['ZZ-R1', 'ZZ-R2', 'ZZ-R3']) assert.equal(rows[id].completed, 'Dec 14, 2026, 4:47 PM', id + ' keeps its first completion date');
+  assert.deepEqual([rows['ZZ-R1'].status, rows['ZZ-R1'].returned, rows['ZZ-R1'].complied], ['NON COMPLIANCE', 'Dec 16, 2026, 9:00 AM', '']);
+  assert.deepEqual([rows['ZZ-R2'].status, rows['ZZ-R2'].returned, rows['ZZ-R2'].complied], ['COMPLIANCE', 'Dec 16, 2026, 9:00 AM', 'Dec 18, 2026, 11:00 AM']);
+  assert.deepEqual([rows['ZZ-R3'].status, rows['ZZ-R3'].returned, rows['ZZ-R3'].complied], ['PENDING', '', ''], 'a validation that was undone leaves no compliance date');
+  const [, gc, slr] = R.toSheets(rep);
+  const r1 = gc.cells.findIndex(r => r && r[4] && r[4].v === 'ZZ-R2');
+  assert.deepEqual([3, 35, 36, 37].map(c => cell(gc, r1, c).v), ['Dec 14, 2026, 4:47 PM', 'COMPLIANCE', 'Dec 16, 2026, 9:00 AM', 'Dec 18, 2026, 11:00 AM']);
+  assert.deepEqual([8, 9, 10, 11].map(c => cell(slr, 5, c).v), ['STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS']);
+  assert.deepEqual([3, 9, 10].map(c => cell(slr, 6, c).v), ['Dec 14, 2026, 4:47 PM', '', 'Dec 15, 2026, 11:00 AM']);
+  assert.match(R.COLUMNS, /validated_at/);
 });

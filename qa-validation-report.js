@@ -99,8 +99,11 @@
       list.forEach(function (l) { var c = canon(l); if (c) have[c] = true; });
       var missing = labels.filter(function (l) { return !have[canon(l)]; });
       var status = statusOf(j), kind = kindOf(j);
+      // ONE date of completion (owner 2026-12-21): completed_at is the FIRST completion and never moves when QA returns the JO;
+      // the return and the compliance each have their own date (qa_returned_at = latest return, validated_at).
       var row = { id: j.id, acct: String(j.ibass_acct_no == null ? '' : j.ibass_acct_no), name: nameOf(j), completed: when(j.completed_at || j.updated_at),
         sort: String(j.completed_at || j.updated_at || ''), team: j.team || '', type: j.load_type || '', status: status, remarks: remarksOf(j, status),
+        returned: when(j.qa_returned_at), complied: j.validated ? when(j.validated_at) : '',
         required: labels.length, uploaded: labels.length - missing.length, kulang: missing.length, missing: missing, photos: list.length };
       if (kind === 'install') row.marks = CHECKLIST.map(function (l) { return !need[l] ? NA : (have[l] ? YES : NO); });
       groups[key][kind].push(row);
@@ -120,7 +123,7 @@
   }
   var STATUS_STYLE = { 'COMPLIANCE': 'st_ok', 'NON COMPLIANCE': 'st_no', 'PENDING': 'st_pend' };
   var MARK_STYLE = {}; MARK_STYLE[YES] = 'yes'; MARK_STYLE[NO] = 'no'; MARK_STYLE[NA] = 'na';
-  var LEGEND = YES + ' = may na-upload na photo sa requirement    ' + NO + ' = walang photo    ' + NA + ' = hindi kasama sa checklist ng JO na iyon (mas lumang checklist)';
+  var LEGEND = YES + ' = may na-upload na photo sa requirement    ' + NO + ' = walang photo    ' + NA + ' = hindi kasama sa checklist ng JO na iyon (mas lumang checklist)    ·    DATE COMPLETED = unang completion ng JO (hindi nagbabago kahit ibalik ng QA)';
 
   // A sheet under construction: rows of [value, styleName] cells.
   function sheet(name) { return { name: name, cells: [], merges: [], cols: [], rowHeights: {}, autofilter: null }; }
@@ -139,12 +142,12 @@
     rep.contractors.forEach(function (g) {
       if (g.install.length) {
         var C1 = 6, CL = C1 + CHECKLIST.length - 1, s = sheet(sheetName(g.name, used)); g.sheet = s.name; withInstall.push(g);
-        titles(s, 'QA VALIDATION REPORT — ' + g.title, 'New install / SLI · Date completed: ' + span, LEGEND, CL + 6);
+        titles(s, 'QA VALIDATION REPORT — ' + g.title, 'New install / SLI · Date completed: ' + span, LEGEND, CL + 8);
         put(s, HEAD - 1, C1, 'PHOTO ATTACHMENT CHECKLIST', 'head'); for (var c = C1 + 1; c <= CL; c++) put(s, HEAD - 1, c, '', 'head');
         s.merges.push({ r1: HEAD - 1, c1: C1, r2: HEAD - 1, c2: CL });
         ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'WO NO.', 'TEAM'].forEach(function (h, i) { put(s, HEAD, i, h, 'head'); });
         CHECKLIST.forEach(function (l, i) { put(s, HEAD, C1 + i, (i < 9 ? '0' : '') + (i + 1) + '  ' + l, 'headrot'); });
-        ['PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'STATUS', 'QA REMARKS'].forEach(function (h, i) { put(s, HEAD, CL + 1 + i, h, 'head'); });
+        ['PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s, HEAD, CL + 1 + i, h, 'head'); });
         s.rowHeights[HEAD] = 215;
         g.install.forEach(function (row, i) {
           var r = FIRST + i;
@@ -152,43 +155,43 @@
           put(s, r, 4, row.id, 'text'); put(s, r, 5, row.team, 'center');
           row.marks.forEach(function (m, k) { put(s, r, C1 + k, m, MARK_STYLE[m]); });
           put(s, r, CL + 1, row.uploaded, 'center'); put(s, r, CL + 2, row.required, 'center'); put(s, r, CL + 3, row.kulang, row.kulang ? 'bad' : 'center');
-          put(s, r, CL + 4, row.status, STATUS_STYLE[row.status]); put(s, r, CL + 5, row.remarks, 'wrap');
+          put(s, r, CL + 4, row.status, STATUS_STYLE[row.status]); put(s, r, CL + 5, row.returned, 'center'); put(s, r, CL + 6, row.complied, 'center'); put(s, r, CL + 7, row.remarks, 'wrap');
         });
-        s.cols = [4, 16, 28, 22, 20, 12].concat(CHECKLIST.map(function () { return 6.5; }), [10, 10, 9, 17, 40]);
-        s.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.install.length - 1, c2: CL + 5 };
+        s.cols = [4, 16, 28, 22, 20, 12].concat(CHECKLIST.map(function () { return 6.5; }), [10, 10, 9, 17, 22, 22, 40]);
+        s.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.install.length - 1, c2: CL + 7 };
         out.push(s);
       }
       if (g.slr.length) {
         var s2 = sheet(sheetName(g.name.slice(0, 25) + ' - SLR', used));
         titles(s2, 'QA VALIDATION REPORT — ' + g.title + ' · SLR TICKETS', 'SLR ticket · Date completed: ' + span,
-          'Iisa lang ang required na photo ng SLR ticket: REPAIR PROOF.    ' + YES + ' = may na-upload    ' + NO + ' = wala', 10);
-        ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'TICKET NO.', 'TEAM', 'REPAIR PROOF', 'NO. OF PHOTOS', 'STATUS', 'QA REMARKS'].forEach(function (h, i) { put(s2, HEAD, i, h, 'head'); });
+          'Iisa lang ang required na photo ng SLR ticket: REPAIR PROOF.    ' + YES + ' = may na-upload    ' + NO + ' = wala', 12);
+        ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'TICKET NO.', 'TEAM', 'REPAIR PROOF', 'NO. OF PHOTOS', 'STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s2, HEAD, i, h, 'head'); });
         s2.rowHeights[HEAD] = 30;
         g.slr.forEach(function (row, i) {
           var r = FIRST + i, m = row.kulang ? NO : YES;
           put(s2, r, 0, i + 1, 'center'); put(s2, r, 1, row.acct, 'text'); put(s2, r, 2, row.name, 'text'); put(s2, r, 3, row.completed, 'center');
           put(s2, r, 4, row.id, 'text'); put(s2, r, 5, row.team, 'center'); put(s2, r, 6, m, MARK_STYLE[m]); put(s2, r, 7, row.photos, 'center');
-          put(s2, r, 8, row.status, STATUS_STYLE[row.status]); put(s2, r, 9, row.remarks, 'wrap');
+          put(s2, r, 8, row.status, STATUS_STYLE[row.status]); put(s2, r, 9, row.returned, 'center'); put(s2, r, 10, row.complied, 'center'); put(s2, r, 11, row.remarks, 'wrap');
         });
-        s2.cols = [4, 16, 28, 22, 20, 12, 13, 13, 17, 40];
-        s2.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.slr.length - 1, c2: 9 };
+        s2.cols = [4, 16, 28, 22, 20, 12, 13, 13, 17, 22, 22, 40];
+        s2.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.slr.length - 1, c2: 11 };
         out.push(s2);
       }
       if (g.other.length) {
         var s3 = sheet(sheetName(g.name.slice(0, 17) + ' - TRANSFER IPTV', used));
         titles(s3, 'QA VALIDATION REPORT — ' + g.title + ' · TRANSFER / IPTV', 'Transfer / IPTV · Date completed: ' + span,
-          'Tatlo lang ang required na photo ng Transfer at ng IPTV. Nakalista sa "MGA KULANG NA PHOTO" ang walang na-upload.', 13);
-        ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'WO NO.', 'TEAM', 'TYPE', 'PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'MGA KULANG NA PHOTO', 'STATUS', 'QA REMARKS'].forEach(function (h, i) { put(s3, HEAD, i, h, 'head'); });
+          'Tatlo lang ang required na photo ng Transfer at ng IPTV. Nakalista sa "MGA KULANG NA PHOTO" ang walang na-upload.', 15);
+        ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'WO NO.', 'TEAM', 'TYPE', 'PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'MGA KULANG NA PHOTO', 'STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s3, HEAD, i, h, 'head'); });
         s3.rowHeights[HEAD] = 30;
         g.other.forEach(function (row, i) {
           var r = FIRST + i;
           put(s3, r, 0, i + 1, 'center'); put(s3, r, 1, row.acct, 'text'); put(s3, r, 2, row.name, 'text'); put(s3, r, 3, row.completed, 'center');
           put(s3, r, 4, row.id, 'text'); put(s3, r, 5, row.team, 'center'); put(s3, r, 6, row.type, 'center');
           put(s3, r, 7, row.uploaded, 'center'); put(s3, r, 8, row.required, 'center'); put(s3, r, 9, row.kulang, row.kulang ? 'bad' : 'center');
-          put(s3, r, 10, row.missing.join(', '), 'wrap'); put(s3, r, 11, row.status, STATUS_STYLE[row.status]); put(s3, r, 12, row.remarks, 'wrap');
+          put(s3, r, 10, row.missing.join(', '), 'wrap'); put(s3, r, 11, row.status, STATUS_STYLE[row.status]); put(s3, r, 12, row.returned, 'center'); put(s3, r, 13, row.complied, 'center'); put(s3, r, 14, row.remarks, 'wrap');
         });
-        s3.cols = [4, 16, 28, 22, 20, 12, 12, 10, 10, 9, 44, 17, 40];
-        s3.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.other.length - 1, c2: 12 };
+        s3.cols = [4, 16, 28, 22, 20, 12, 12, 10, 10, 9, 44, 17, 22, 22, 40];
+        s3.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.other.length - 1, c2: 14 };
         out.push(s3);
       }
     });
@@ -286,7 +289,7 @@
 
   // PostgREST filter for the QA Validation list over a Manila date range — the SAME rule as the page's one-day list (app.js
   // completedQuery): completed in the range, or returned to the team (backjob) and not yet re-completed; soft-deleted JOs are left out.
-  var COLUMNS = 'id,org_id,team,load_type,load_date,status,validated,qa_returned_at,qa_return_resolved_at,qa_return_remarks,qa_returned_by,completed_at,updated_at,ibass_acct_no,subscriber,first_name,middle_name,last_name';
+  var COLUMNS = 'id,org_id,team,load_type,load_date,status,validated,validated_at,qa_returned_at,qa_return_resolved_at,qa_return_remarks,qa_returned_by,completed_at,updated_at,ibass_acct_no,subscriber,first_name,middle_name,last_name';
   function rangeQuery(from, to) {
     var s = (from + 'T00:00:00+08:00').replace('+', '%2B'), e = (to + 'T23:59:59.999+08:00').replace('+', '%2B');
     var day = 'or(and(completed_at.gte.' + s + ',completed_at.lte.' + e + '),and(completed_at.is.null,updated_at.gte.' + s + ',updated_at.lte.' + e + '))';
