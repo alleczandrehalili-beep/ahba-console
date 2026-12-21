@@ -13,6 +13,11 @@
   var STATES = ['open', 'resubmitted', 'compliance'];
   var LABEL = { open: 'Non Compliance', resubmitted: 'Re-submitted', compliance: 'Compliance' };
   var AGED_DAYS = 2;
+  // SLI / SLR filter of the QA Validation page (owner 2026-12-21: "hindi masyado kailangan QA Validate ang SLR"). SLR = a technician
+  // repair ticket (load_type SLR-TICKET); SLI = every other JO (new install, and the Transfer / IPTV loads the install teams do).
+  var TYPE_LABEL = { sli: 'SLI', slr: 'SLR', '': 'SLI + SLR' };
+  function typeOf(loadType) { return loadType === 'SLR-TICKET' ? 'slr' : 'sli'; }
+  function typeOk(loadType, type) { return !type || typeOf(loadType) === type; }
 
   // Same precedence as the QA Validation page and the Excel report: Validated wins; an open return = the team must still fix it;
   // a return the team has re-completed and QA has not validated yet = re-submitted.
@@ -83,13 +88,15 @@
     rows.forEach(function (r) { s[r.state]++; if (r.state === 'open' && r.days >= AGED_DAYS) s.aged++; });
     return s;
   }
-  // f.state: 'open' | 'resubmitted' | 'compliance' | '' (all) · f.org: contractor key or '' · f.q: every word must appear in the row
+  // f.state: 'open' | 'resubmitted' | 'compliance' | '' (all) · f.org: contractor key or '' · f.type: 'sli' | 'slr' | '' (both) ·
+  // f.q: every word must appear in the row
   function filter(rows, f) {
     f = f || {};
     var words = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean);
     return (rows || []).filter(function (r) {
       if (f.state && r.state !== f.state) return false;
       if (f.org && r.org !== f.org) return false;
+      if (!typeOk(r.type, f.type)) return false;
       if (!words.length) return true;
       var hay = [r.id, r.jo, r.acct, r.name, r.team, r.area, r.contractor, r.remarks].join(' ').toLowerCase();
       return words.every(function (w) { return hay.indexOf(w) >= 0; });
@@ -124,9 +131,12 @@
   }
   // PostgREST filters — the list, and the "still with the team" count for the navigation badge
   function query() { return 'qa_returned_at=not.is.null&deleted_at=is.null&select=' + COLUMNS + '&order=qa_returned_at.asc,id.asc'; }
-  function openCountQuery() { return 'select=id&qa_returned_at=not.is.null&qa_return_resolved_at=is.null&validated=not.is.true&deleted_at=is.null'; }
+  function openCountQuery(type) {
+    return 'select=id&qa_returned_at=not.is.null&qa_return_resolved_at=is.null&validated=not.is.true&deleted_at=is.null' +
+      (type === 'slr' ? '&load_type=eq.SLR-TICKET' : (type === 'sli' ? '&or=(load_type.is.null,load_type.neq.SLR-TICKET)' : ''));
+  }
   function fileName(day) { return 'AHBA_QA_Non_Compliance_' + (day || '') + '.xlsx'; }
 
-  return { COLUMNS: COLUMNS, STATES: STATES, LABEL: LABEL, AGED_DAYS: AGED_DAYS, HEAD: HEAD, stateOf: stateOf, daysSince: daysSince, when: when, build: build,
+  return { COLUMNS: COLUMNS, STATES: STATES, LABEL: LABEL, AGED_DAYS: AGED_DAYS, HEAD: HEAD, TYPE_LABEL: TYPE_LABEL, typeOf: typeOf, typeOk: typeOk, stateOf: stateOf, daysSince: daysSince, when: when, build: build,
     summarize: summarize, filter: filter, toSheets: toSheets, query: query, openCountQuery: openCountQuery, fileName: fileName };
 });
