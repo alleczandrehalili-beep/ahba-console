@@ -13,10 +13,11 @@
   var STATES = ['open', 'resubmitted', 'compliance'];
   var LABEL = { open: 'Non Compliance', resubmitted: 'Re-submitted', compliance: 'Compliance' };
   var AGED_DAYS = 2;
-  // SLI / SLR filter of the QA Validation page (owner 2026-12-21: "hindi masyado kailangan QA Validate ang SLR"). SLR = a technician
-  // repair ticket (load_type SLR-TICKET); SLI = every other JO (new install, and the Transfer / IPTV loads the install teams do).
+  // SLI / SLR filter of the QA Validation page (owner 2026-12-21: "hindi masyado kailangan QA Validate ang SLR"). SLR = a repair JO:
+  // a technician ticket (load_type SLR-TICKET) or an office-loaded repair (load_type SLR — 18 such JOs exist in production);
+  // SLI = every other JO (new install, and the Transfer / IPTV / Migration loads the install teams do).
   var TYPE_LABEL = { sli: 'SLI', slr: 'SLR', '': 'SLI + SLR' };
-  function typeOf(loadType) { return loadType === 'SLR-TICKET' ? 'slr' : 'sli'; }
+  function typeOf(loadType) { return /^SLR/i.test(String(loadType == null ? '' : loadType)) ? 'slr' : 'sli'; }
   function typeOk(loadType, type) { return !type || typeOf(loadType) === type; }
 
   // Same precedence as the QA Validation page and the Excel report: Validated wins; an open return = the team must still fix it;
@@ -133,7 +134,7 @@
   function query() { return 'qa_returned_at=not.is.null&deleted_at=is.null&select=' + COLUMNS + '&order=qa_returned_at.asc,id.asc'; }
   function openCountQuery(type) {
     return 'select=id&qa_returned_at=not.is.null&qa_return_resolved_at=is.null&validated=not.is.true&deleted_at=is.null' +
-      (type === 'slr' ? '&load_type=eq.SLR-TICKET' : (type === 'sli' ? '&or=(load_type.is.null,load_type.neq.SLR-TICKET)' : ''));
+      (type === 'slr' ? '&load_type=ilike.SLR*' : (type === 'sli' ? '&or=(load_type.is.null,load_type.not.ilike.SLR*)' : ''));
   }
   function fileName(day) { return 'AHBA_QA_Non_Compliance_' + (day || '') + '.xlsx'; }
 
