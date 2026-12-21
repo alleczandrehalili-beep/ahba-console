@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-21.1';
+const APP_VERSION='2026-12-21.2';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -3323,6 +3323,92 @@ async function downloadQaArchivePhotos(entries,onProgress){
   // ZIP entry order follows the sorted plan, even when later photos finish downloading first.
   for(const entry of entries){entry.folder.file(entry.filename+'.'+entry.ext,entry.blob);delete entry.blob;}
 }
+// ---------- QA Validation report (owner 2026-12-21): Excel, one sheet per contractor, photo checklist per JO ----------
+// Reads ONLY what the report needs (18 job columns + job_id/label of the photos) for a From–To range of at most 31 days; the
+// rules and the sheets are in qa-validation-report.js. Read-only: nothing is written anywhere.
+let qaReportBusy=false;
+async function qaReportHttpError(r,what){ let d=''; try{ d=(await r.text()).slice(0,140); }catch(e){} return what+' could not be read — HTTP '+r.status+(d?' · '+d:''); }
+async function qaReportFetchJobs(from,to){
+  const rows=[], q=QaValidationReport.rangeQuery(from,to);
+  for(let offset=0;;offset+=1000){
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?${q}&limit=1000&offset=${offset}`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    if(!r.ok)throw new Error(await qaReportHttpError(r,'JO list')); const page=await r.json();
+    if(!Array.isArray(page))throw new Error('JO list was unreadable');
+    rows.push(...page); if(page.length<1000)break;
+  }
+  return rows;
+}
+async function qaReportFetchLabels(ids,onProgress){
+  const m={}, unique=[...new Set(ids.map(String))];
+  unique.forEach(id=>{m[id]=[];});
+  for(let start=0;start<unique.length;start+=100){
+    const q=unique.slice(start,start+100).map(encodeURIComponent).join(',');
+    for(let offset=0;;offset+=1000){
+      const r=await fetch(`${SUPA_URL}/rest/v1/job_photos?select=job_id,label&job_id=in.(${q})&order=id.asc&limit=1000&offset=${offset}`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+      if(!r.ok)throw new Error(await qaReportHttpError(r,'Photo list')); const page=await r.json();
+      if(!Array.isArray(page))throw new Error('Photo list was unreadable');
+      page.forEach(x=>{(m[x.job_id]=m[x.job_id]||[]).push(x.label||'');});
+      if(page.length<1000)break;
+    }
+    if(onProgress)onProgress(Math.min(start+100,unique.length),unique.length);
+  }
+  return m;
+}
+function openQaReport(){
+  if(typeof QaValidationReport==='undefined'){showToast('Report module failed to load — refresh the page');return;}
+  let dlg=document.getElementById('qaReportModal');
+  if(!dlg){
+    dlg=document.createElement('dialog');dlg.id='qaReportModal';dlg.className='modal small-modal';document.body.appendChild(dlg);
+    // data-noconfirm: the range is only a parameter of the download ("Download Excel" is the confirmation) — no "Change date to…?" per pick
+    dlg.innerHTML='<div class="modal-head"><div><span class="eyebrow">QA VALIDATION · REPORT</span><h2>Extract report</h2><p>Excel — isang sheet bawat contractor (GC at bawat subcon), may checklist ng photo attachment ng bawat JO.</p></div></div>'
+      +'<div class="form-grid"><label class="field"><span>From (date completed)</span><input id="qaReportFrom" type="date" data-noconfirm="1"></label><label class="field"><span>To (date completed)</span><input id="qaReportTo" type="date" data-noconfirm="1"></label>'
+      +'<div class="field full"><div class="filter-chips" id="qaReportQuick"><button type="button" data-q="day">Napiling araw</button><button type="button" data-q="7">Huling 7 araw</button><button type="button" data-q="month">Buong buwan</button></div></div>'
+      +'<p class="field full" id="qaReportMsg" role="status" style="font-size:10px;color:#7c8a87;margin:0;min-height:14px"></p></div>'
+      +'<div class="modal-actions"><button type="button" class="secondary-btn" id="qaReportCancel">Close</button><button type="button" class="primary-btn" id="qaReportGo">Download Excel</button></div>';
+    const from=dlg.querySelector('#qaReportFrom'), to=dlg.querySelector('#qaReportTo'), msg=dlg.querySelector('#qaReportMsg');
+    const check=()=>{ const e=QaValidationReport.rangeError(from.value,to.value); msg.style.color=e?'#c2503a':'#7c8a87'; msg.textContent=e||`Hanggang ${QaValidationReport.MAX_DAYS} araw ang isang extraction.`; return !e; };
+    from.onchange=()=>{ if(from.value&&(!to.value||to.value<from.value))to.value=from.value; check(); };
+    to.onchange=()=>{ if(to.value&&(!from.value||from.value>to.value))from.value=to.value; check(); };
+    dlg.querySelectorAll('#qaReportQuick [data-q]').forEach(b=>b.onclick=()=>{
+      const base=($('#compDate')&&$('#compDate').value)||manilaToday(), k=b.dataset.q, d=new Date(base+'T00:00:00Z'), iso=x=>x.toISOString().slice(0,10);
+      if(k==='day'){from.value=base;to.value=base;}
+      else if(k==='7'){to.value=base;d.setUTCDate(d.getUTCDate()-6);from.value=iso(d);}
+      else{from.value=base.slice(0,8)+'01';to.value=iso(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)));}
+      check();
+    });
+    dlg.querySelector('#qaReportCancel').onclick=()=>{ if(!qaReportBusy)dlg.close(); };
+    dlg.oncancel=e=>{ if(qaReportBusy)e.preventDefault(); };
+    dlg.querySelector('#qaReportGo').onclick=()=>{ if(check())runQaReport(dlg); };
+    dlg._check=check;
+  }
+  const day=($('#compDate')&&$('#compDate').value)||manilaToday();
+  dlg.querySelector('#qaReportFrom').value=day; dlg.querySelector('#qaReportTo').value=day; dlg._check();
+  dlg.showModal();
+}
+async function runQaReport(dlg){
+  if(qaReportBusy)return;
+  const from=dlg.querySelector('#qaReportFrom').value, to=dlg.querySelector('#qaReportTo').value;
+  const go=dlg.querySelector('#qaReportGo'), cancel=dlg.querySelector('#qaReportCancel'), msg=dlg.querySelector('#qaReportMsg');
+  const say=(t,bad)=>{ msg.style.color=bad?'#c2503a':'#7c8a87'; msg.textContent=t; };
+  qaReportBusy=true; go.disabled=true; cancel.disabled=true; go.textContent='Preparing…';
+  try{
+    say('Loading the Excel library…');
+    try{ await ensureXLSXStyle(); }catch(_){ throw new Error('Excel library failed to load'); }
+    await ensureFreshTok();
+    say('Loading finished JOs…');
+    const jobsInRange=await qaReportFetchJobs(from,to);
+    if(!jobsInRange.length){ say('Walang finished JO sa petsang ito — walang na-download.',true); return; }
+    const labels=await qaReportFetchLabels(jobsInRange.map(j=>j.id),(n,t)=>say(`Loading photo checklist… ${n} / ${t} JO`));
+    const rep=QaValidationReport.build({jobs:jobsInRange,photos:labels,orgs:orgById,from,to});
+    const wb=QaValidationReport.toWorkbook(QaValidationReport.toSheets(rep));
+    const out=XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download=QaValidationReport.fileName(from,to); document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+    const txt=`${rep.jobs} JO · ${rep.contractors.length} contractor${rep.contractors.length===1?'':'s'} — ${rep.installs} new install, ${rep.slr} SLR ticket, ${rep.other} Transfer / IPTV`;
+    say('Na-download: '+txt); showToast('QA Validation report downloaded — '+txt);
+  }catch(e){ say('Hindi natuloy: '+(e.message||e)+' — walang na-download.',true); showToast('❌ QA Validation report: '+(e.message||e)); }
+  finally{ qaReportBusy=false; go.disabled=false; cancel.disabled=false; go.textContent='Download Excel'; }
+}
 async function exportZip(){
   if(qaArchiveBusy){showToast('A ZIP download is already being prepared.');return;}
   if(!compJobs.length){showToast('Nothing to export for this day');return;}
@@ -6539,6 +6625,7 @@ function init(){
 
   // Completed view: export + clear
   $('#exportBtn')?.addEventListener('click',exportZip);
+  $('#qaReportBtn')?.addEventListener('click',openQaReport);
   $('#clearBtn')?.addEventListener('click',clearCloud);
   $('#histExport')?.addEventListener('click',exportHistoryExcel);
   $('#remExport')?.addEventListener('click',exportRemittance);

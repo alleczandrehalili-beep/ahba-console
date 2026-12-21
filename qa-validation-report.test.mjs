@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const R = createRequire(import.meta.url)('./qa-validation-report.js');
+
+const ORGS = { gc: { code: 'AHBA', name: 'AHBA Development (GC)' }, s1: { code: 'ZZ_MS01', name: 'Zz Subcon' }, s2: { code: 'ZZ_MS02', name: "Aa/Sub [x]: y*?" } };
+const job = (id, o) => Object.assign({ id, org_id: 'gc', team: 'ZZ_SLI01', load_type: null, load_date: '2026-12-15', status: 'completed', validated: false,
+  completed_at: '2026-12-18T04:05:00Z', ibass_acct_no: '9990000000001', subscriber: 'ZZ TEST ' + id }, o || {});
+const all = R.CHECKLIST.slice();
+const cell = (s, r, c) => (s.cells[r] || [])[c] || {};
+
+test('the checklist follows the mobile rule: 26 from Dec 9, 25 from Nov 21, the old 15 before, and the short lists by type', () => {
+  assert.equal(R.CHECKLIST.length, 26);
+  assert.equal(R.labelsFor(job('a', { load_date: '2026-12-09' })).length, 26);
+  assert.equal(R.labelsFor(job('a', { load_date: '2026-12-08' })).length, 25);
+  assert.equal(R.labelsFor(job('a', { load_date: '2026-11-21' })).length, 25);
+  assert.equal(R.labelsFor(job('a', { load_date: '2026-11-20' })).length, 15);
+  assert.equal(R.labelsFor(job('a', { load_date: null })).length, 26);
+  assert.deepEqual(R.labelsFor(job('a', { load_type: 'SLR-TICKET' })), ['REPAIR PROOF']);
+  assert.equal(R.labelsFor(job('a', { load_type: 'Transfer' })).length, 3);
+  assert.equal(R.labelsFor(job('a', { load_type: 'IPTV' })).length, 3);
+  assert.ok(R.V1.every(l => R.CHECKLIST.includes(l)), 'every old-checklist label is one of the 26 columns');
+  assert.equal(R.canon('OPTICAL POWER READING - GUI SCREENSHOT'), 'OPTICAL POWER READING - ONU SCREENSHOT');
+});
+
+test('status: validated = COMPLIANCE, returned and not re-completed = NON COMPLIANCE, everything else = PENDING', () => {
+  assert.equal(R.statusOf({ validated: true, qa_returned_at: 'x' }), 'COMPLIANCE');
+  assert.equal(R.statusOf({ qa_returned_at: 'x' }), 'NON COMPLIANCE');
+  assert.equal(R.statusOf({ qa_returned_at: 'x', qa_return_resolved_at: 'y' }), 'PENDING');
+  assert.equal(R.statusOf({}), 'PENDING');
+});
+
+test('a JO with every photo is all ✔; a missing label is ✘; a label outside its checklist is N/A', () => {
+  const jobs = [job('ZZ-1'), job('ZZ-2'), job('ZZ-3', { load_date: '2026-11-25' }), job('ZZ-4', { load_date: '2026-10-01' }), job('ZZ-5')];
+  const photos = { 'ZZ-1': all.concat(['Incomplete proof', all[0]]), 'ZZ-2': all.filter((l, i) => i !== 3 && i !== 19), 'ZZ-3': all.slice(0, 25),
+    'ZZ-4': R.V1.map(l => l === 'OPTICAL POWER READING - ONU SCREENSHOT' ? 'OPTICAL POWER READING - GUI SCREENSHOT' : l) };
+  const rep = R.build({ jobs, photos, orgs: ORGS, from: '2026-12-15', to: '2026-12-20' });
+  const rows = Object.fromEntries(rep.contractors[0].install.map(x => [x.id, x]));
+  assert.deepEqual([rows['ZZ-1'].uploaded, rows['ZZ-1'].required, rows['ZZ-1'].kulang], [26, 26, 0]);
+  assert.ok(rows['ZZ-1'].marks.every(m => m === R.YES));
+  assert.deepEqual([rows['ZZ-2'].uploaded, rows['ZZ-2'].kulang], [24, 2]);
+  assert.equal(rows['ZZ-2'].marks[3], R.NO); assert.equal(rows['ZZ-2'].marks[19], R.NO); assert.equal(rows['ZZ-2'].marks[0], R.YES);
+  assert.deepEqual([rows['ZZ-3'].required, rows['ZZ-3'].kulang, rows['ZZ-3'].marks[25]], [25, 0, R.NA]);
+  assert.deepEqual([rows['ZZ-4'].required, rows['ZZ-4'].uploaded, rows['ZZ-4'].kulang], [15, 15, 0], 'the old GUI SCREENSHOT upload counts for the ONU slot');
+  assert.equal(rows['ZZ-4'].marks.filter(m => m === R.NA).length, 11);
+  assert.deepEqual([rows['ZZ-5'].uploaded, rows['ZZ-5'].kulang], [0, 26], 'no photos at all = every requirement missing');
+  assert.ok(rows['ZZ-5'].marks.every(m => m === R.NO));
+});
+
+test('one group per contractor, GC first; SLR tickets and Transfer / IPTV are kept apart from the installs', () => {
+  const jobs = [job('ZZ-S1', { org_id: 's1' }), job('ZZ-G1'), job('SLRT-ZZ-1', { load_type: 'SLR-TICKET' }), job('SLRT-ZZ-2', { load_type: 'SLR-TICKET' }),
+    job('ZZ-T1', { load_type: 'Transfer', org_id: 's1' }), job('ZZ-X1', { org_id: 'nope' })];
+  const rep = R.build({ jobs, photos: { 'SLRT-ZZ-1': ['REPAIR PROOF', 'REPAIR PROOF'], 'ZZ-T1': ['SAR'] }, orgs: ORGS, from: '2026-12-18', to: '2026-12-18' });
+  assert.deepEqual(rep.contractors.map(g => g.name), ['GC (AHBA)', 'WALANG ORG', 'ZZ SUBCON']);
+  assert.deepEqual([rep.jobs, rep.installs, rep.slr, rep.other], [6, 3, 2, 1]);
+  const gc = rep.contractors[0];
+  assert.deepEqual(gc.slr.map(x => [x.id, x.kulang, x.photos]), [['SLRT-ZZ-1', 0, 2], ['SLRT-ZZ-2', 1, 0]]);
+  const t = rep.contractors[2].other[0];
+  assert.deepEqual([t.required, t.uploaded, t.kulang, t.missing], [3, 1, 2, ['NEW ADDRESS / PREMISE', 'CPE INSTALLED AT NEW LOCATION']]);
+});
+
+test('rows are ordered by completion time and carry account, name, Manila date, status and remarks', () => {
+  const jobs = [job('ZZ-B', { completed_at: '2026-12-18T09:00:00Z', validated: true }),
+    job('ZZ-A', { completed_at: '2026-12-18T01:30:00Z', qa_returned_at: '2026-12-18T02:00:00Z', qa_return_remarks: 'Kulang ang NAP photos', qa_returned_by: 'ZZ_QA' }),
+    job('ZZ-C', { completed_at: null, updated_at: '2026-12-18T10:00:00Z', subscriber: '', first_name: 'Zz', last_name: 'Test', ibass_acct_no: null,
+      qa_returned_at: '2026-12-17T02:00:00Z', qa_return_resolved_at: '2026-12-18T10:00:00Z', qa_return_remarks: 'Malabo ang SAR' })];
+  const rows = R.build({ jobs, photos: {}, orgs: ORGS, from: '2026-12-18', to: '2026-12-18' }).contractors[0].install;
+  assert.deepEqual(rows.map(x => x.id), ['ZZ-A', 'ZZ-B', 'ZZ-C']);
+  assert.deepEqual(rows.map(x => x.status), ['NON COMPLIANCE', 'COMPLIANCE', 'PENDING']);
+  assert.equal(rows[0].completed, 'Dec 18, 2026, 9:30 AM');
+  assert.equal(rows[0].remarks, 'Kulang ang NAP photos — by ZZ_QA');
+  assert.equal(rows[1].remarks, '');
+  assert.match(rows[2].remarks, /^Re-submitted Dec 18, 2026, 6:00 PM \(dating kulang: Malabo ang SAR\)$/);
+  assert.deepEqual([rows[2].name, rows[2].acct], ['Zz Test', '']);
+});
+
+test('date range: both dates, in order, at most 31 days', () => {
+  assert.equal(R.rangeError('2026-12-01', '2026-12-31'), '');
+  assert.equal(R.rangeError('2026-12-18', '2026-12-18'), '');
+  assert.match(R.rangeError('2026-12-01', '2027-01-01'), /31 araw/);
+  assert.match(R.rangeError('2026-12-19', '2026-12-18'), /mas maaga/);
+  assert.match(R.rangeError('', '2026-12-18'), /Piliin/);
+});
+
+test('sheet names are legal for Excel: no forbidden characters, at most 31 characters, never repeated', () => {
+  const used = {};
+  const a = R.sheetName("Aa/Sub [x]: y*?", used), b = R.sheetName('A VERY LONG CONTRACTOR NAME THAT GOES ON AND ON', used), c = R.sheetName('A VERY LONG CONTRACTOR NAME THAT GOES ON AND ON', used);
+  for (const n of [a, b, c]) { assert.ok(n.length <= 31, n); assert.doesNotMatch(n, /[\[\]:*?\/\\]/); }
+  assert.notEqual(b, c);
+  assert.equal(R.sheetName("'QUOTED'", {}), 'QUOTED');
+});
+
+test('toSheets: SUMMARY first, one sheet per contractor, the summary numbers agree with the rows', () => {
+  const jobs = [job('ZZ-1', { validated: true }), job('ZZ-2'), job('ZZ-3', { qa_returned_at: 'x' }), job('ZZ-S1', { org_id: 's1', validated: true }),
+    job('SLRT-ZZ-1', { load_type: 'SLR-TICKET' }), job('ZZ-I1', { load_type: 'IPTV', org_id: 's2' })];
+  const photos = { 'ZZ-1': all, 'ZZ-2': all.filter((l, i) => i !== 3), 'ZZ-3': all.filter((l, i) => i !== 3 && i !== 4), 'ZZ-S1': all, 'SLRT-ZZ-1': ['REPAIR PROOF'] };
+  const sheets = R.toSheets(R.build({ jobs, photos, orgs: ORGS, from: '2026-12-15', to: '2026-12-20' }));
+  assert.deepEqual(sheets.map(s => s.name), ['SUMMARY', 'GC (AHBA)', 'GC (AHBA) - SLR', 'AA SUB X Y - TRANSFER IPTV', 'ZZ SUBCON']);
+  const [sum, gc, slr] = sheets;
+  // contractor sheet: header row 6, first JO on row 7, 26 checklist columns from G
+  assert.equal(cell(gc, 5, 1).v, 'ACCT NO'); assert.equal(cell(gc, 4, 6).v, 'PHOTO ATTACHMENT CHECKLIST');
+  assert.match(cell(gc, 5, 6).v, /^01  SAR/); assert.match(cell(gc, 5, 31).v, /^26  PHOTO OF TECHNICIAN/);
+  assert.equal(cell(gc, 5, 35).v, 'STATUS');
+  assert.deepEqual([cell(gc, 6, 4).v, cell(gc, 6, 32).v, cell(gc, 6, 34).v, cell(gc, 6, 35).v], ['ZZ-1', 26, 0, 'COMPLIANCE']);
+  assert.deepEqual([cell(gc, 7, 9).v, cell(gc, 7, 9).s, cell(gc, 7, 34).v, cell(gc, 7, 34).s], [R.NO, 'no', 1, 'bad']);
+  assert.equal(typeof cell(gc, 6, 1).v, 'string', 'the account number stays text');
+  assert.deepEqual(gc.autofilter, { r1: 5, c1: 0, r2: 8, c2: 36 });
+  assert.equal(gc.cols.length, 37);
+  // summary: GC = 3 JO, 1 complete, 2 with missing; subcon = 1 JO complete
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(c => cell(sum, 5, c).v), ['GC (AHBA)', 3, 1, 2, 1 / 3, 1, 1, 1]);
+  assert.deepEqual([1, 2, 3, 4].map(c => cell(sum, 6, c).v), ['ZZ SUBCON', 1, 1, 0]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(c => cell(sum, 7, c).v), ['LAHAT', 4, 2, 2, 0.5]);
+  // per-requirement table: NAP STENCIL (no. 4) is missing on 2 GC JOs, no. 5 on 1
+  const head = sum.cells.findIndex(r => r && r[1] && r[1].v === 'REQUIREMENT');
+  assert.deepEqual([cell(sum, head, 2).v, cell(sum, head, 3).v, cell(sum, head, 4).v], ['GC (AHBA)', 'ZZ SUBCON', 'LAHAT']);
+  assert.deepEqual([cell(sum, head + 4, 1).v, cell(sum, head + 4, 2).v, cell(sum, head + 4, 3).v, cell(sum, head + 4, 4).v], ['NAP STENCIL', 2, 0, 2]);
+  assert.deepEqual([cell(sum, head + 5, 2).v, cell(sum, head + 1, 2).v], [1, 0]);
+  assert.deepEqual([cell(slr, 5, 6).v, cell(slr, 6, 6).v, cell(slr, 6, 7).v], ['REPAIR PROOF', R.YES, 1]);
+});
+
+test('toWorkbook: text stays text, numbers stay numbers, merges / widths / filter / rotated header are carried', () => {
+  const jobs = [job('ZZ-1', { validated: true, ibass_acct_no: '0099000000001' }), job('ZZ-2')];
+  const sheets = R.toSheets(R.build({ jobs, photos: { 'ZZ-1': all }, orgs: ORGS, from: '2026-12-18', to: '2026-12-18' }));
+  const wb = R.toWorkbook(sheets);
+  assert.deepEqual(wb.SheetNames, ['SUMMARY', 'GC (AHBA)']);
+  const gc = wb.Sheets['GC (AHBA)'], sum = wb.Sheets.SUMMARY;
+  assert.deepEqual([gc.B7.t, gc.B7.v], ['s', '0099000000001'], 'leading zeros of the account number survive');
+  assert.deepEqual([gc.A7.t, gc.A7.v, gc.AG7.t, gc.AG7.v], ['n', 1, 'n', 26]);
+  assert.equal(gc.G6.s.alignment.textRotation, 90); assert.equal(gc['!rows'][5].hpt, 215);
+  assert.equal(gc.G7.v, R.YES); assert.equal(gc.G8.v, R.NO); assert.equal(gc.G8.s.font.color.rgb, 'B23A26');
+  assert.deepEqual([gc.AJ7.v, gc.AJ8.v], ['COMPLIANCE', 'PENDING']);
+  assert.equal(gc['!ref'], 'A1:AK8'); assert.equal(gc['!autofilter'].ref, 'A6:AK8'); assert.equal(gc['!cols'].length, 37);
+  assert.ok(gc['!merges'].some(m => m.s.r === 4 && m.s.c === 6 && m.e.c === 31), 'PHOTO ATTACHMENT CHECKLIST spans the 26 columns');
+  assert.deepEqual([sum.F6.t, sum.F6.v, sum.F6.z], ['n', 0.5, '0%']);
+  for (const ws of Object.values(wb.Sheets)) for (const [k, c] of Object.entries(ws)) if (k[0] !== '!') { assert.ok(c.s && c.s.font && c.s.font.name === 'Arial', k); assert.ok(c.t === 's' || c.t === 'n'); }
+});
+
+test('rangeQuery mirrors the page rule over a Manila range, never selects *, and leaves soft-deleted JOs out', () => {
+  const q = R.rangeQuery('2026-12-15', '2026-12-20');
+  assert.match(q, /completed_at\.gte\.2026-12-15T00:00:00%2B08:00,completed_at\.lte\.2026-12-20T23:59:59\.999%2B08:00/);
+  assert.match(q, /and\(completed_at\.is\.null,updated_at\.gte\.2026-12-15T00:00:00%2B08:00,updated_at\.lte\.2026-12-20T23:59:59\.999%2B08:00\)/);
+  assert.match(q, /or\(status\.eq\.completed,and\(status\.eq\.in-progress,qa_returned_at\.not\.is\.null,qa_return_resolved_at\.is\.null\)\)/);
+  assert.match(q, /&deleted_at=is\.null&select=id,org_id,/); assert.doesNotMatch(q, /select=\*/); assert.match(q, /&order=id\.asc$/);
+  assert.doesNotMatch(q, /\+/, 'no raw + (it would be read as a space)');
+  assert.equal(R.fileName('2026-12-15', '2026-12-20'), 'AHBA_QA_Validation_Report_2026-12-15_to_2026-12-20.xlsx');
+  assert.equal(R.fileName('2026-12-18', '2026-12-18'), 'AHBA_QA_Validation_Report_2026-12-18.xlsx');
+});
