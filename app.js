@@ -3333,9 +3333,9 @@ function paintCompleted(){
   const sEl=$('#compSearch'), q=(sEl&&sEl.value)||'';
   const typed=compJobs.filter(compTypeOk), tLabel=(typeof QaNonCompliance!=='undefined'&&compType())?QaNonCompliance.TYPE_LABEL[compType()]:'';
   const rows=typed.filter(j=>completedMatches(j,q));
-  const cnt=$('#compSearchCount'); if(cnt) cnt.textContent=q.trim()?`${rows.length} of ${typed.length}`:(tLabel&&typed.length!==compJobs.length?`${typed.length} ${tLabel} · ${compJobs.length-typed.length} pa sa ibang uri`:'');
+  const cnt=$('#compSearchCount'); if(cnt) cnt.textContent=q.trim()?`${rows.length} of ${typed.length}`:(tLabel&&typed.length!==compJobs.length?`${typed.length} ${tLabel} · ${compJobs.length-typed.length} more in other JO types`:'');
   if(!compJobs.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No completed jobs for this day.</td></tr>`;return}
-  if(!typed.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">Walang ${esc(tLabel)} na JO sa araw na ito — ${compJobs.length} ang nasa ibang uri (palitan ang “Uri ng JO”).</td></tr>`;return}
+  if(!typed.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No ${esc(tLabel)} JOs on this day — ${compJobs.length} under another JO type (change “JO Type”).</td></tr>`;return}
   if(!rows.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No match for “${esc(q.trim())}” on this day.</td></tr>`;return}
   body.innerHTML=rows.map(j=>{
     const n=(compPhotos[j.id]||[]).length;
