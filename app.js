@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-22.6';
+const APP_VERSION='2026-12-22.7';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -916,6 +916,33 @@ function openJobDetail(jobId){
     const _rq=document.createElement('div'); _rq.style.gridColumn='1/-1';
     _rq.innerHTML=`<b>↩ QA return</b><span style="color:${j.qa_return_resolved_at?'#586965':'#c2503a'};font-weight:600">↩ Returned to team ${esc(fmtWhen(j.qa_returned_at))} by ${esc(j.qa_returned_by||'—')}: ${esc(j.qa_return_remarks||'')}</span>`+(j.qa_return_resolved_at?` <span style="color:#0e7a59;font-weight:700">(resolved ${esc(fmtWhen(j.qa_return_resolved_at))})</span>`:'');
     $('#jdInfo').appendChild(_rq);
+  }
+  // 🔌 Port availability upon completion (owner 2026-12-22, ports-01): idineklara ng
+  // technician ang NAP stencil sa close-out; bawat NP = 8 ports, per-NP ang P1–P8.
+  {
+    const _pr=document.createElement('div'); _pr.style.gridColumn='1/-1'; _pr.id='jdPorts';
+    _pr.innerHTML='<b>🔌 Port availability</b><span style="color:#8a9894">Loading…</span>';
+    $('#jdInfo').appendChild(_pr);
+    const _pid=j.id;
+    fetch(`${SUPA_URL}/rest/v1/job_port_readings?select=stencil,np_count,total_ports,vacant_count,ports,updated_at&job_id=eq.${encodeURIComponent(_pid)}`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}})
+      .then(r=>r.ok?r.json():[])
+      .then(rows=>{
+        const box=$('#jdPorts'); if(!box||!$('#jdTitle').textContent.startsWith(_pid)) return;
+        const p=rows&&rows[0];
+        if(!p){ box.innerHTML='<b>🔌 Port availability</b><span style="color:#8a9894">— no reading yet</span>'; return; }
+        const byNp={}; (p.ports||[]).forEach(x=>{ (byNp[x.np]=byNp[x.np]||[]).push(x); });
+        const npHtml=Object.keys(byNp).sort((a,b)=>a-b).map(np=>{
+          const cells=byNp[np].sort((a,b)=>a.port-b.port).map(x=>
+            `<span title="NP${np} P${x.port} — ${x.status}" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;border-radius:5px;font:800 10px system-ui;margin:1px;background:${x.status==='vacant'?'#e7f7ef':'#fbe9e7'};color:${x.status==='vacant'?'#0b5e44':'#b3402c'};border:1px solid ${x.status==='vacant'?'#9fe1cb':'#f0b9ae'}">P${x.port}</span>`).join('');
+          const v=byNp[np].filter(x=>x.status==='vacant').length;
+          return `<div style="margin-top:4px"><span style="font:800 10px system-ui;color:#56655f;margin-right:6px">NP${np} · ${v}/8 vacant</span>${cells}</div>`;
+        }).join('');
+        box.innerHTML=`<b>🔌 Port availability upon completion</b>`
+          +`<span style="font-weight:800;color:#0b5e44">${p.vacant_count} / ${p.total_ports} vacant</span>`
+          +` <span style="color:#56655f">· NAP ${esc(p.stencil)} · ${p.np_count} NP box${p.np_count>1?'es':''}</span>`
+          +`<div>${npHtml}</div><div style="font-size:10px;color:#8a9894;margin-top:3px">Green = vacant (available) · Red = occupied (not available)</div>`;
+      })
+      .catch(()=>{ const box=$('#jdPorts'); if(box) box.innerHTML='<b>🔌 Port availability</b><span style="color:#8a9894">— could not load</span>'; });
   }
   // ↩ Return a COMPLETED JO to its team so they replace a photo and re-complete it.
   // gate = GC console / super (same as qa.is_head() on the server: GC console token or platform admin), or QA-audit editors
