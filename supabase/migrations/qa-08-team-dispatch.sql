@@ -220,7 +220,7 @@ begin
          visit_status = case v_res when 'STANDARD' then 'VISITED' when 'SUBSTANDARD' then 'VISITED' when 'NPA_INSPECTED' then 'VISITED / NPA'
                                     when 'NPA_NOT_INSPECTED' then 'VISITED / NPA' when 'UNLOCATED' then 'UNLOCATED' else 'NOT EXIST' end,
          assessment = case v_res when 'STANDARD' then 'GOOD' when 'SUBSTANDARD' then 'FOR RECTIFY' end,
-         wire = null, qa_gc = null, remarks = nullif(v_rem, ''), total_violations = 0, total_penalty = 0
+         remarks = nullif(v_rem, ''), total_violations = 0, total_penalty = 0
    where id = p_id returning * into a;
   perform qa.sync_job(a);
   perform qa.log(p_id, 'submitted', jsonb_build_object('team', true, 'result', v_res, 'visit', a.visit_status, 'assessment', a.assessment));
@@ -339,6 +339,8 @@ union all select 'storage policies qa_photos_team_read / qa_photos_team_write',
 union all select 'contractor sees a team Substandard (helper + bundle)',
        case when pg_get_functiondef('qa.subcon_can_read_photo(text)'::regprocedure) like '%team_result%'
              and pg_get_functiondef('qa.rectification_bundle(text)'::regprocedure) like '%team_result%' then 'OK' else 'FAIL' end
+union all select 'every AHBA team username is UPPERCASE (the phone signs in as the uppercase name)',
+       case when not exists (select 1 from public.technicians t where qa.is_team_account(t.username) and t.username <> upper(t.username)) then 'OK' else 'FAIL' end
 union all select 'INFO AHBA team accounts that can be given a QA load (30 on 2026-12-22)',
        (select count(*)::text from public.technicians t where qa.is_team_account(t.username))
 union all select 'INFO audits waiting in the queue', (select count(*)::text from qa.audits where status = 'queued' and deleted_at is null)

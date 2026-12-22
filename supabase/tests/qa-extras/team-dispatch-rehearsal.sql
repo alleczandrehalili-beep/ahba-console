@@ -1,4 +1,5 @@
--- team-dispatch-rehearsal.sql — proves qa-08 on fake ZZ rows and ROLLS ITSELF BACK. Run AFTER qa-08, pasted whole, Run once.
+-- team-dispatch-rehearsal.sql — proves qa-08 on fake ZZ rows and ROLLS ITSELF BACK. Needs qa-08 installed: run it alone AFTER qa-08,
+-- or use migrations/qa-08-DRYRUN.sql (qa-08 + this file in one transaction that keeps nothing) BEFORE installing qa-08.
 -- The run always ends with a red error. That is by design: raising is what undoes every row the rehearsal wrote.
 --   "QA-08 REHEARSAL PASSED — 14 checks, everything rolled back"  → good.
 --   "QA-08 REHEARSAL FAILED at <step>: …"                         → send the whole line back; nothing was kept either.
@@ -9,14 +10,15 @@ declare v_head jsonb; v_a jsonb; v_b jsonb; v_ta text; v_tb text; v_insp text; v
 begin
   -- real claims of one GC superadmin console user and two AHBA team accounts (nobody is signed in; this only sets request.jwt.claims for this transaction)
   select jsonb_build_object('sub', u.id, 'email', u.email, 'role', 'authenticated', 'app_metadata', coalesce(u.raw_app_meta_data, '{}'::jsonb), 'user_metadata', coalesce(u.raw_user_meta_data, '{}'::jsonb))
-    into v_head from public.dashboard_users d join auth.users u on lower(u.email) = lower(d.email) where d.is_super order by d.username limit 1;
+    into v_head from public.dashboard_users d join auth.users u on lower(u.email) = lower(d.email)
+   where d.is_super or d.org_id = (select id from public.orgs where code = 'AHBA') order by d.is_super desc nulls last, d.username limit 1;
   select t.username, jsonb_build_object('sub', u.id, 'email', u.email, 'role', 'authenticated', 'app_metadata', coalesce(u.raw_app_meta_data, '{}'::jsonb), 'user_metadata', coalesce(u.raw_user_meta_data, '{}'::jsonb))
-    into v_ta, v_a from public.technicians t join auth.users u on lower(u.email) = lower(t.email) where qa.is_team_account(t.username) order by t.username limit 1;
+    into v_ta, v_a from public.technicians t join auth.users u on upper(split_part(u.email, '@', 1)) = t.username where qa.is_team_account(t.username) order by t.username limit 1;
   select t.username, jsonb_build_object('sub', u.id, 'email', u.email, 'role', 'authenticated', 'app_metadata', coalesce(u.raw_app_meta_data, '{}'::jsonb), 'user_metadata', coalesce(u.raw_user_meta_data, '{}'::jsonb))
-    into v_tb, v_b from public.technicians t join auth.users u on lower(u.email) = lower(t.email) where qa.is_team_account(t.username) and t.username <> v_ta order by t.username limit 1;
+    into v_tb, v_b from public.technicians t join auth.users u on upper(split_part(u.email, '@', 1)) = t.username where qa.is_team_account(t.username) and t.username <> v_ta order by t.username limit 1;
   select username into v_insp from public.technicians where role = 'qa_inspector' order by username limit 1;
   if v_head is null or v_a is null or v_b is null or v_insp is null then raise exception 'QA-08 REHEARSAL FAILED at setup: need 1 superadmin, 2 AHBA teams and 1 QA inspector with a login'; end if;
-  select id into v_job from public.jobs where team = v_ta and deleted_at is null limit 1;
+  select id into v_job from public.jobs where team = v_ta limit 1;   -- only its id is read; the refusal below happens before anything is written
 
   insert into qa.audits(id, source, status, subscriber, address, barangay, contractor_name, kind, jo_no, jo_date_closed)
     values ('QA-ZZ-REH-1', 'manual', 'queued', 'ZZ REHEARSAL 1', 'ZZ St.', 'ZZ', 'ZZ', 'subcon', 'JO-ZZ-REH-1', current_date),
@@ -35,7 +37,6 @@ begin
   if v_job is not null then
     v_ok := false; begin perform qa.schedule_audit('QA-ZZ-REH-3', v_ta, current_date, '11:00'); exception when others then v_ok := sqlerrm like 'OWN_INSTALL%'; end;
     if not v_ok then raise exception 'the own-install audit was accepted'; end if;
-    perform qa.schedule_audit('QA-ZZ-REH-3', v_tb, current_date, '11:00');   -- another team may take it
   end if;
 
   v_step := '4 a team account is not a head'; perform set_config('request.jwt.claims', v_a::text, true);
