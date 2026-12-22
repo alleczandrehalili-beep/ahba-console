@@ -342,3 +342,48 @@ html,body{overflow-x:hidden;max-width:100%}
 .qd-dlg{border:0;border-radius:14px;padding:0;width:420px;max-width:calc(100vw - 24px);box-shadow:0 20px 50px rgba(16,41,37,.3);font:500 12px 'DM Sans',sans-serif;color:var(--ink)}
 .qd-dlg::backdrop{background:rgba(16,41,37,.35)}
 .qd-dlg-foot{display:flex;justify-content:flex-end;padding:10px 12px}
+
+/* ---- Required photos on a console close-out (console-job-photos.js, owner 2026-12-22) ---- */
+.jp-dlg{border:0;border-radius:18px;padding:0;width:min(940px,94vw);max-height:90vh;box-shadow:0 30px 80px rgba(8,44,40,.35);color:var(--ink);font-family:'DM Sans',sans-serif;overflow:hidden}
+.jp-dlg[open]{display:flex;flex-direction:column}
+.jp-dlg::backdrop{background:rgba(8,44,40,.55)}
+.jp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 22px 12px;border-bottom:1px solid var(--line)}
+.jp-head h3{margin:0;font:800 15px Manrope,sans-serif}
+.jp-head p{margin:4px 0 0;font-size:11px;color:var(--muted)}
+.jp-x{border:0;background:#f1f4ef;width:30px;height:30px;border-radius:50%;font-size:18px;line-height:1;cursor:pointer;color:#586965}
+.jp-body{padding:14px 22px;overflow:auto;flex:1}
+.jp-note{border-radius:10px;padding:9px 12px;font-size:11px;line-height:1.45;margin-bottom:10px;border:1px solid}
+.jp-note b{font-weight:800;margin-right:4px}
+.jp-note span{display:block;font-size:9px;opacity:.75;margin-top:2px}
+.jp-note.stop{background:#fdf1ee;border-color:#f0c4b9;color:#a63d28}
+.jp-note.ret{background:#fff7e8;border-color:#f1d9a3;color:#8a5a00}
+.jp-note.ok{background:#e9f7f0;border-color:#c4ecd9;color:#0e6f51}
+.jp-note.info{background:#eef4fd;border-color:#cddcf5;color:#1d4f8a}
+.jp-bar{display:flex;align-items:center;gap:10px;margin:2px 0 12px;font-size:11px}
+.jp-bar b{font:800 12px Manrope,sans-serif}
+.jp-bar span{color:var(--muted);font-weight:700}
+.jp-meter{flex:1;height:7px;border-radius:6px;background:#e7ece6;overflow:hidden}
+.jp-meter i{display:block;height:100%;background:var(--green);border-radius:6px}
+.jp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.jp-card{border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;background:#fff}
+.jp-card.miss{border-color:#f0c4b9;background:#fffaf8}
+.jp-thumb{height:92px;border-radius:8px;border:0;padding:0;background:#f1f4ef;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.jp-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.jp-thumb.none{border:1.5px dashed #e6b3a6;background:#fff;color:#d99786;font-size:22px;cursor:default}
+.jp-lab{font-size:10px;font-weight:700;line-height:1.3;min-height:26px;color:#28413b}
+.jp-lab em{font-style:normal;display:inline-block;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;background:#eef2ec;color:#71817d;font-size:8px;font-weight:800;margin-right:5px}
+.jp-act{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:auto}
+.jp-act span{font-size:9px;font-weight:800}
+.jp-act span.y{color:#11825f}.jp-act span.n{color:#c2503a}
+.jp-up{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 9px;font:700 10px 'DM Sans',sans-serif;color:#0f3d2e;cursor:pointer}
+.jp-card.miss .jp-up{background:#0f3d2e;border-color:#0f3d2e;color:#fff}
+.jp-up:disabled{opacity:.5;cursor:default}
+.jp-empty{padding:40px 10px;text-align:center;font-size:12px;color:var(--muted)}
+.jp-empty.err{color:#c2503a}
+.jp-foot{display:flex;align-items:center;gap:10px;padding:12px 22px;border-top:1px solid var(--line);background:#fafbf8}
+.jp-msg{flex:1;font-size:10px;color:var(--muted)}
+.jp-btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 16px;font:800 11px 'DM Sans',sans-serif;color:#28413b;cursor:pointer}
+.jp-btn.go{background:#0f3d2e;border-color:#0f3d2e;color:#fff}
+.jp-btn.go:disabled{background:#c9d3cd;border-color:#c9d3cd;cursor:not-allowed}
+.ncv-fix{border:1px solid #0f3d2e;background:#0f3d2e;border-radius:8px;padding:5px 10px;font:700 10px 'DM Sans',sans-serif;color:#fff;cursor:pointer}
+.ncv-fix:disabled{opacity:.5;cursor:default}

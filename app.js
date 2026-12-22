@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-22.5';
+const APP_VERSION='2026-12-22.6';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -1007,6 +1007,7 @@ function openJobDetail(jobId){
   if(cr) cr.onchange=()=>{ if(cow) cow.style.display=(cr.value==='OTHERS')?'':'none'; if(ce) ce.textContent=''; };
   $('#jdApply').onclick=()=>{
     const c=$('#jdStatus').value; if(!c){showToast('Select a status to apply');return;}
+    if(c==='completed'){ resetCancelUI(); jobCompleteWithPhotos(jobId); return; }   // SLI: required photos first (owner 2026-12-22)
     let reason='';
     if(c==='cancelled'){
       const sel=cr?cr.value:'', other=co?co.value.trim():'';
@@ -1041,7 +1042,7 @@ function openJobDetail(jobId){
 async function returnJobToTeam(jobId,o){
   o=o||{};
   const j=findJob(jobId)||(typeof compJobs!=='undefined'&&compJobs.find(x=>x.id===jobId))||(typeof ncView!=='undefined'&&ncView.full[jobId])||null;
-  if(!j||!j.team){ showToast('This JO has no team to return it to'); return false; }
+  if(!j){ showToast('JO was not found — reload the day'); return false; }   // no team (closed from the console) is fine: it goes back to the contractor's console (owner 2026-12-22)
   const raw=prompt(o.prompt||'Which photo must the team replace? (required — the team sees this)');
   if(raw===null) return false;
   const remarks=String(raw).trim();
@@ -1060,8 +1061,8 @@ async function returnJobToTeam(jobId,o){
     upd.updatedAt=row.updated_at||now; upd.updated_at=row.updated_at||now;
     const live=jobs.find(x=>x.id===jobId), comp=(typeof compJobs!=='undefined')?compJobs.find(x=>x.id===jobId):null;
     [j,live,comp].forEach(x=>{ if(x) Object.assign(x,upd); });
-    showToast(`JO returned to ${team}`);
-    pushNotify({team,title:'↩ JO returned by QA',body:remarks.slice(0,120),url:'mobile.html'});
+    showToast(team?`JO returned to ${team}`:'JO returned to the contractor — no team, their console user will see it under Non Compliance');
+    if(team) pushNotify({team,title:'↩ JO returned by QA',body:remarks.slice(0,120),url:'mobile.html'});
     renderJobs(); if($('#timelinePage')?.classList.contains('active')) renderTimeline();
     if($('#jdTitle')&&$('#jdTitle').textContent.startsWith(jobId)) openJobDetail(jobId);
     return true;
@@ -1119,6 +1120,63 @@ function blockRejectedToDispatch(j){
     return true;
   }
   return false;
+}
+// ---------- Required photos on a console close-out (owner 2026-12-22) ----------
+// "Lagyan mo ng rule sa pag-close/complete ng JO (SLI) kahit console ang gumawa — requirement parin ang mga photo." The phone already
+// refuses to complete a load with a missing photo; the console now asks the same list (console-job-photos.js) before it writes Completed,
+// and gives the place to attach them. If the photo list cannot be read the JO is NOT completed.
+function jobPhotosInit(){
+  if(window.JobPhotos) return window.JobPhotos;
+  if(typeof ConsoleJobPhotos==='undefined') return null;
+  window.JobPhotos=ConsoleJobPhotos.create({esc, photoUrl:p=>photoBase(p), when:fmtWhen, lightbox:(items,i)=>openLightbox(items,i),
+    fetchPhotos:async id=>(await fetchPhotosFor([id]))[id]||[], upload:jobPhotoUpload, remove:jobPhotoRemove, complete:jobPhotoComplete});
+  return window.JobPhotos;
+}
+function jobPhotoWho(){ const u=window.dashUser||{}; return u.display_name||u.username||'Console'; }
+async function jobPhotoUpload(job,label,file){
+  const client=window.dashAuthClient; if(!client) throw new Error('Not signed in — reload the page');
+  if(!file||!(file.type||'').startsWith('image/')) throw new Error('Choose a picture file');
+  const blob=await compressImage(file);
+  const safe=String(label||'photo').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'').slice(0,40);
+  const path=`${job.id}/${safe}_${Date.now()}_${Math.random().toString(36).slice(2,7)}.jpg`;
+  const up=await client.storage.from('job-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false}); if(up.error) throw up.error;
+  // The photo row carries the org of the JO's contractor, like a photo from that contractor's phone — otherwise the contractor could not see it.
+  // RLS only lets a user write a row of their own org (or a platform admin, any org): a GC user on a subcon's JO is refused here, on purpose.
+  const row={job_id:job.id,team:job.team||null,path,label}, org=job.assigned_org_id||job.org_id; if(org) row.org_id=org;
+  const ins=await client.from('job_photos').insert(row).select('id::text,path,label,created_at').single();
+  if(ins.error){   // the file stays in storage without a row: it is simply not counted, and the user attaches again
+    if(/row-level security/i.test(ins.error.message||'')) throw new Error('Not saved — only the console user of this JO’s contractor (or a superadmin) can attach its photos');
+    throw ins.error;
+  }
+  histLog(job.id,`📷 Photo attached via console by ${jobPhotoWho()}: ${label}`);
+  return {id:String(ins.data.id),path:ins.data.path,label:ins.data.label||label,created_at:ins.data.created_at};
+}
+// Replace: the old photo row comes out only after the new one is saved. The file itself stays in storage (only Clear photos takes files out).
+async function jobPhotoRemove(job,photo){
+  const client=window.dashAuthClient; if(!client) throw new Error('Not signed in — reload the page');
+  const r=await client.from('job_photos').delete().eq('job_id',job.id).eq('path',photo.path); if(r.error) throw r.error;
+  histLog(job.id,`📷 Photo replaced via console by ${jobPhotoWho()}: ${photo.label||''}`);
+}
+async function jobPhotoComplete(job,mode){
+  if(mode!=='resubmit'){ applyStatusUpdate(job.id,'completed',''); return; }
+  // A JO QA returned: back to Completed = "Re-submitted" for QA. completed_at is left alone (the first completion is the date of completion).
+  if(!window.AHBASyncFields) throw new Error('Not connected — reload the page');
+  const r=await window.AHBASyncFields(job,{status:'completed'},{ifStatus:'in-progress'});
+  if(!r||!r.ok) throw new Error('The JO was not re-submitted — reload and check its status');
+  histLog(job.id,`Re-submitted to QA via console by ${jobPhotoWho()}`);
+  const local=findJob(job.id); if(local) local.status='completed';
+}
+async function jobCompleteWithPhotos(jobId){
+  const j=findJob(jobId); if(!j) return;
+  const JP=jobPhotosInit();
+  if(!JP||!ConsoleJobPhotos.applies(j)){ applyStatusUpdate(jobId,'completed',''); return; }
+  const btn=$('#jdApply'), old=btn?btn.textContent:''; if(btn){ btn.disabled=true; btn.textContent='Checking photos…'; }
+  try{
+    const r=await JP.check(j);
+    if(r.ok) applyStatusUpdate(jobId,'completed','');
+    else JP.open(j,{mode:'complete',photos:r.photos});
+  }catch(e){ showToast('❌ The photos could not be checked — the JO was NOT completed. '+(e.message||e)); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent=old; } }
 }
 function applyStatusUpdate(jobId,choice,reason){
   const j=findJob(jobId); if(!j)return;
@@ -3450,7 +3508,7 @@ function paintNonCompliance(){
       const list=r.missing==null?`<span style="font-size:10px;color:#8a9894">${r.state==='compliance'?'Na-validate na ang JO na ito.':'Hindi na-load ang listahan ng photo.'}</span>`
         :r.missing.length?`<div style="font-size:10px;color:#586965;margin-bottom:2px">Photo checklist — ${r.uploaded} sa ${r.required} ang may photo. Walang photo ang:</div>${r.missing.map(l=>`<span class="ncv-chip">${esc(l)}</span>`).join('')}`
         :`<span style="font-size:10px;color:#586965">May photo ang lahat ng ${r.required} sa checklist — ang kailangang palitan ay ang nasa sinabi ng QA.</span>`;
-      more=`<tr class="ncv-more"><td colspan="8">${list}<div style="margin-top:8px"><button type="button" class="ncv-link" data-ncgallery="${esc(r.id)}">View photos</button></div></td></tr>`;
+      more=`<tr class="ncv-more"><td colspan="8">${list}<div style="margin-top:8px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><button type="button" class="ncv-link" data-ncgallery="${esc(r.id)}">View photos</button>${r.state==='open'&&ncCanFix()?`<button type="button" class="ncv-fix" data-ncfix="${esc(r.id)}">Attach photos · Re-submit to QA</button>`:''}</div></td></tr>`;
     }
     return `<tr class="ncv-row" data-ncrow="${esc(r.id)}"><td><strong>${esc(r.id)}</strong><div style="font-size:10px;margin-top:2px">${esc(r.name||'—')}</div><div style="font-size:8px;color:#8a9894">${r.acct?'Acct '+esc(r.acct):''}</div></td>`
       +`<td style="${many?'':'display:none'}">${esc(r.contractor)}</td><td>${esc(r.team||'—')}</td><td>${fmtWhen(r.completedAt)}</td><td>${fmtWhen(r.returnedAt)}${under}</td>`
@@ -3459,6 +3517,23 @@ function paintNonCompliance(){
   }).join('');
   $$('#ncBody [data-ncrow]').forEach(tr=>tr.onclick=()=>{ const id=tr.dataset.ncrow; if(ncView.open[id]) delete ncView.open[id]; else ncView.open[id]=true; paintNonCompliance(); });
   $$('#ncBody [data-ncgallery]').forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); ncOpenGallery(b.dataset.ncgallery,b); });
+  $$('#ncBody [data-ncfix]').forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); ncFix(b.dataset.ncfix,b); });
+}
+// Owner 2026-12-22: a JO tagged Non Compliance comes back to the contractor's console user too — the same people who may update a JO's
+// status on the Dashboard (their own org only, by RLS) can attach / replace its photos here and send it back to QA.
+function ncCanFix(){ return typeof ConsoleJobPhotos!=='undefined'&&(hasDispatchAccess(window.dashUser)||dashCanEdit('timeline')); }
+async function ncFix(jobId,btn){
+  const JP=jobPhotosInit(); if(!JP) return;
+  if(btn) btn.disabled=true;
+  try{
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?select=*&id=eq.${encodeURIComponent(jobId)}&limit=1`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    if(!r.ok) throw new Error(await qaReportHttpError(r,'JO'));
+    const row=(await r.json())[0]; if(!row) throw new Error('JO was not found');
+    if(!(row.status==='in-progress'&&row.qa_returned_at&&!row.qa_return_resolved_at)){ showToast('This JO is no longer waiting for a fix — the list was refreshed'); loadNonCompliance(); return; }
+    ncView.full[jobId]=row;
+    JP.open(row,{mode:'resubmit',onDone:()=>{ showToast(`${jobId}: re-submitted to QA`); loadNonCompliance(); }});
+  }catch(e){ showToast('❌ '+(e.message||e)); }
+  finally{ if(btn) btn.disabled=false; }
 }
 // The photo viewer needs the whole JO row (subscriber info); the list only carries a few columns, so the row is read when asked for.
 async function ncOpenGallery(jobId,btn){
