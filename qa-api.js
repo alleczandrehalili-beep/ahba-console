@@ -25,6 +25,17 @@
         return pageAll(function () { return qa().from('audits').select('*').eq('assigned_to', u || username).is('deleted_at', null)
           .or('status.in.(assigned,in_progress),and(status.eq.done,inspected_at.gte.' + cutoff + ')').order('scheduled_date', { ascending: true }).order('sequence', { ascending: true }); });
       },
+      // ----- QA loads for SLI teams (qa-08) -----
+      // The whole "For dispatch" queue for the Dashboard: explicit columns (no '*'), paged 1,000 at a time.
+      queuedAudits: function () {
+        var cols = 'id,source,status,job_id,jo_no,acct_no,contractor_name,kind,subscriber,mobile_no,address,barangay,nap_code,port_no,serial_no,tran_type,jo_date_closed,installers_text';
+        return pageAll(function () { return qa().from('audits').select(cols).eq('status', 'queued').is('deleted_at', null).order('jo_date_closed', { ascending: true, nullsFirst: false }).order('id'); });
+      },
+      teamLoads: function () { return rpc('my_team_loads').then(function (d) { return d || []; }); },
+      teamProgress: function (id, step) { return rpc('team_progress', { p_id: id, p_step: step }); },
+      teamAddPhoto: function (id, label, path) { return rpc('team_add_photo', { p_id: id, p_label: label, p_path: path }); },
+      teamRemovePhoto: function (id, path) { return rpc('team_remove_photo', { p_id: id, p_path: path }); },
+      submitTeamAudit: function (id, payload) { return rpc('submit_team_audit', { p_id: id, p_payload: payload }); },
       startAudit: function (id, pos) { pos = pos || {}; return rpc('start_audit', { p_id: id, p_lat: pos.lat == null ? null : pos.lat, p_lng: pos.lng == null ? null : pos.lng }); },
       uploadPhoto: function (id, blob, meta) { meta = meta || {}; return upload('qa/' + id + '/' + safeName(meta.label) + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '.jpg', blob, 'image/jpeg'); },
       uploadSignature: function (id, who, blob) { return upload('qa/' + id + '/sig_' + who + '_' + Date.now() + '.png', blob, 'image/png'); },
@@ -155,7 +166,7 @@
         var y = +month.slice(0, 4), m = +month.slice(5, 7), from = month + '-01', next = (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01';
         var JOB = 'id,job_order_no,ibass_acct_no,subscriber,team,org_id,assigned_org_id,load_type,status,completed_at,deleted_at';
         var SHEET = 'jo_no,acct_no,comp,subscriber_name,tran_type,jo_date_closed';
-        var AUD = 'id,source,job_id,jo_no,status,visit_status,assessment,inspector,assigned_to,inspected_at,remarks,total_violations,reinspection_of,rectification_id,updated_at,deleted_at';
+        var AUD = 'id,source,job_id,jo_no,status,visit_status,team_result,assessment,inspector,assigned_to,inspected_at,remarks,total_violations,reinspection_of,rectification_id,updated_at,deleted_at';
         var norm = function (v) { return String(v == null ? '' : v).trim().toUpperCase(); };
         var isSlr = function (j) { return String(j.load_type || '').toUpperCase() === 'SLR-TICKET' || /^SLRT/i.test(String(j.id || '')); };
         var uniq = function (a) { var seen = {}, out = []; a.forEach(function (x) { if (x && !seen[x]) { seen[x] = 1; out.push(x); } }); return out; };
