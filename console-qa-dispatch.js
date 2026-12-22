@@ -25,7 +25,7 @@
       var needBoard = force || date !== S.date || now - S.at > 60000, needQueue = isQa() && (force || !S.qAt || now - S.qAt > 120000), needCount = !isQa() && (force || !S.cAt || now - S.cAt > 120000);
       if (!needBoard && !needQueue && !needCount) return;
       S.busy = true;
-      Promise.all([needBoard ? api.board(date) : null, needQueue ? api.queuedAudits() : null, needCount ? api.listAudits({ status: ['queued'], pageSize: 1 }) : null]).then(function (r) {
+      Promise.all([needBoard ? api.teamBoard(date) : null, needQueue ? api.queuedAudits() : null, needCount ? api.listAudits({ status: ['queued'], pageSize: 1 }) : null]).then(function (r) {
         var before = sig();
         if (r[0]) { S.board = r[0]; S.date = date; S.at = Date.now(); }
         if (r[1]) { S.queue = r[1]; S.total = r[1].length; S.qAt = Date.now(); }
@@ -186,7 +186,8 @@
     function tipTarget(e) { return e.target && e.target.closest ? e.target.closest('[data-qdtip],[data-qdjo]') : null; }
     document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (!el) return; clearTimeout(tipT); tipT = setTimeout(function () { if (!S.drag && document.body.contains(el)) showTip(el); }, 200); });
     document.addEventListener('mouseout', function (e) { var el = tipTarget(e); if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) hideTip(); });
-    document.addEventListener('scroll', hideTip, true); document.addEventListener('mousedown', hideTip, true); document.addEventListener('dragstart', hideTip, true);
+    document.addEventListener('scroll', hideTip, true); document.addEventListener('mousedown', hideTip, true); // A drag that starts anywhere else (a JO chip, a JO block) must never be mistaken for a QA drag left over from an interrupted one.
+    document.addEventListener('dragstart', function (e) { hideTip(); if (!(e.target && e.target.closest && e.target.closest('[data-qdchip],[data-qdblock]'))) S.drag = null; }, true);
     function openInfo(id) {
       var a = byId(id); if (!a) return; hideTip();
       var dlg = document.createElement('dialog'); dlg.className = 'qd-dlg';

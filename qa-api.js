@@ -31,6 +31,12 @@
         var cols = 'id,source,status,job_id,jo_no,acct_no,contractor_name,kind,subscriber,mobile_no,address,barangay,nap_code,port_no,serial_no,tran_type,jo_date_closed,installers_text';
         return pageAll(function () { return qa().from('audits').select(cols).eq('status', 'queued').is('deleted_at', null).order('jo_date_closed', { ascending: true, nullsFirst: false }).order('id'); });
       },
+      // Assigned audits of one day for the Dashboard's team rows: explicit columns only (this is polled once a minute).
+      teamBoard: function (date) {
+        var cols = 'id,source,status,job_id,jo_no,acct_no,contractor_name,kind,subscriber,mobile_no,address,barangay,nap_code,port_no,serial_no,tran_type,jo_date_closed,installers_text,' +
+          'assigned_to,assigned_by,scheduled_date,scheduled_time,sequence,team_travel_at,team_arrived_at,team_result,visit_status,remarks';
+        return pageAll(function () { return qa().from('audits').select(cols).eq('scheduled_date', date).is('deleted_at', null).not('assigned_to', 'is', null).order('assigned_to').order('scheduled_time'); });
+      },
       teamLoads: function () { return rpc('my_team_loads').then(function (d) { return d || []; }); },
       teamProgress: function (id, step) { return rpc('team_progress', { p_id: id, p_step: step }); },
       teamAddPhoto: function (id, label, path) { return rpc('team_add_photo', { p_id: id, p_label: label, p_path: path }); },
