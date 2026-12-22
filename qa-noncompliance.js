@@ -52,6 +52,19 @@
     return { name: gc ? 'GC (AHBA)' : String(org.name || org.code || 'SUBCON').toUpperCase(), gc: gc };
   }
 
+  // QA Validation · Daily log (owner 2026-12-22: "lagyan mo ng filtering kung sinong contractor ang gumawa").
+  // key = the JO's org id, '(none)' when it has no known org. GC first, then by name; count = JOs of that contractor in the list given.
+  function contractorKey(job, orgs) { return job && orgs && orgs[job.org_id] ? String(job.org_id) : '(none)'; }
+  function contractorsOf(jobs, orgs) {
+    orgs = orgs || {}; var by = {}, order = [];
+    (jobs || []).forEach(function (j) {
+      var k = contractorKey(j, orgs);
+      if (!by[k]) { var c = contractorOf(orgs[j.org_id] || null); by[k] = { key: k, name: c.name, gc: c.gc, count: 0 }; order.push(k); }
+      by[k].count++;
+    });
+    return order.map(function (k) { return by[k]; }).sort(function (a, b) { if (a.gc !== b.gc) return a.gc ? -1 : 1; return a.name.localeCompare(b.name); });
+  }
+
   // jobs: rows of public.jobs that QA has returned · photos: { job_id: [label, …] } (a JO that is absent = photos not loaded → missing = null)
   function build(opts) {
     opts = opts || {};
@@ -138,6 +151,6 @@
   }
   function fileName(day) { return 'AHBA_QA_Non_Compliance_' + (day || '') + '.xlsx'; }
 
-  return { COLUMNS: COLUMNS, STATES: STATES, LABEL: LABEL, AGED_DAYS: AGED_DAYS, HEAD: HEAD, TYPE_LABEL: TYPE_LABEL, typeOf: typeOf, typeOk: typeOk, stateOf: stateOf, daysSince: daysSince, when: when, build: build,
+  return { COLUMNS: COLUMNS, STATES: STATES, LABEL: LABEL, AGED_DAYS: AGED_DAYS, HEAD: HEAD, TYPE_LABEL: TYPE_LABEL, typeOf: typeOf, typeOk: typeOk, stateOf: stateOf, daysSince: daysSince, when: when, build: build, contractorOf: contractorOf, contractorKey: contractorKey, contractorsOf: contractorsOf,
     summarize: summarize, filter: filter, toSheets: toSheets, query: query, openCountQuery: openCountQuery, fileName: fileName };
 });

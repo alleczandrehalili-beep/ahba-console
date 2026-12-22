@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-22.3';
+const APP_VERSION='2026-12-22.4';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -3298,9 +3298,11 @@ async function renderCompleted(){
   const date=dEl?dEl.value:manilaToday();
   const body=$('#completedBody'); if(!body)return;
   body.innerHTML=`<tr><td colspan="7" class="empty-cell">Loading…</td></tr>`;
+  if(!Object.keys(orgById||{}).length){ try{ await loadOrgMap(); }catch(_){} }   // contractor names for the Contractor select
   compJobs=await fetchCompleted(date);
   compPhotos={};
   try{ compPhotos=await fetchPhotosFor(compJobs.map(j=>j.id)); }catch(e){ body.innerHTML='<tr><td colspan="7" class="empty-cell">Photos could not be loaded — retry this day.</td></tr>'; showToast('❌ '+e.message); return; }
+  paintCompOrgs();
   paintCompStats();
   paintCompleted();
 }
@@ -3309,8 +3311,19 @@ async function renderCompleted(){
 // Clear photos and Extract report are untouched and still cover the whole day / range.
 function compType(){ const el=$('#compType'); return el?el.value:''; }
 function compTypeOk(j){ return typeof QaNonCompliance==='undefined'||QaNonCompliance.typeOk(j&&j.load_type,compType()); }
+// Contractor select of the Daily log (owner 2026-12-22: "lagyan mo ng filtering kung sinong contractor ang gumawa"). Contractor = the org of
+// the JO (GC or a subcon). Like JO Type it narrows what is SHOWN and counted; Download ZIP, Clear photos and Extract report still cover the whole day.
+function compOrg(){ const el=$('#compOrg'); return el?el.value:''; }
+function compOrgOk(j){ const k=compOrg(); return !k||typeof QaNonCompliance==='undefined'||QaNonCompliance.contractorKey(j,orgById)===k; }
+function paintCompOrgs(){
+  const sel=$('#compOrg'); if(!sel||typeof QaNonCompliance==='undefined') return;
+  const keep=sel.value, list=QaNonCompliance.contractorsOf(compJobs.filter(compTypeOk),orgById);   // counted for the chosen JO Type
+  sel.innerHTML='<option value="">All contractors</option>'+list.map(c=>`<option value="${esc(c.key)}">${esc(c.name)} (${c.count})</option>`).join('');
+  sel.value=list.some(c=>c.key===keep)?keep:''; sel.style.display=list.length>1?'':'none';   // one contractor only (a subcon console) → nothing to choose
+  if(!sel._wired){ sel._wired=true; sel.onchange=()=>{ paintCompStats(); paintCompleted(); }; }
+}
 function paintCompStats(){
-  const list=compJobs.filter(compTypeOk);
+  const list=compJobs.filter(compTypeOk).filter(compOrgOk);
   const val=list.filter(j=>j.validated).length;
   const ret=list.filter(j=>!j.validated&&typeof QaSubscriberInfo!=='undefined'&&QaSubscriberInfo.returnState(j)==='returned').length;
   $('#compTotal').textContent=list.filter(j=>j.status==='completed').length;
@@ -3332,11 +3345,11 @@ function paintCompleted(){
   const body=$('#completedBody'); if(!body) return;
   const sEl=$('#compSearch'), q=(sEl&&sEl.value)||'';
   const typed=compJobs.filter(compTypeOk), tLabel=(typeof QaNonCompliance!=='undefined'&&compType())?QaNonCompliance.TYPE_LABEL[compType()]:'';
-  const rows=typed.filter(j=>completedMatches(j,q));
-  const cnt=$('#compSearchCount'); if(cnt) cnt.textContent=q.trim()?`${rows.length} of ${typed.length}`:(tLabel&&typed.length!==compJobs.length?`${typed.length} ${tLabel} · ${compJobs.length-typed.length} more in other JO types`:'');
+  const ofOrg=typed.filter(compOrgOk), rows=ofOrg.filter(j=>completedMatches(j,q));
+  const cnt=$('#compSearchCount'); if(cnt) cnt.textContent=(q.trim()||compOrg())?`${rows.length} of ${typed.length}`:(tLabel&&typed.length!==compJobs.length?`${typed.length} ${tLabel} · ${compJobs.length-typed.length} more in other JO types`:'');
   if(!compJobs.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No completed jobs for this day.</td></tr>`;return}
   if(!typed.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No ${esc(tLabel)} JOs on this day — ${compJobs.length} under another JO type (change “JO Type”).</td></tr>`;return}
-  if(!rows.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No match for “${esc(q.trim())}” on this day.</td></tr>`;return}
+  if(!rows.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">${q.trim()?`No match for “${esc(q.trim())}” on this day${compOrg()?' for this contractor':''}.`:'No JOs for this contractor on this day.'}</td></tr>`;return}
   body.innerHTML=rows.map(j=>{
     const n=(compPhotos[j.id]||[]).length;
     return `<tr><td><strong>${j.id}</strong></td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td></tr>`;
@@ -3373,7 +3386,7 @@ function ncInit(){
   $$('#compViewTabs [data-ncview]').forEach(b=>b.onclick=()=>{ ncSetView(b.dataset.ncview); renderCompleted(); });
   $('#ncState').onchange=paintNonCompliance; $('#ncOrg').onchange=paintNonCompliance; $('#ncSearch').oninput=paintNonCompliance;
   $('#ncRefresh').onclick=loadNonCompliance; $('#ncExcel').onclick=exportNonCompliance;
-  const ty=$('#compType'); if(ty) ty.onchange=()=>{ if(ncView.on) paintNonCompliance(); else { paintCompStats(); paintCompleted(); refreshNcBadge(); } };
+  const ty=$('#compType'); if(ty) ty.onchange=()=>{ if(ncView.on) paintNonCompliance(); else { paintCompOrgs(); paintCompStats(); paintCompleted(); refreshNcBadge(); } };
   const u=window.dashUser||{};
   if(!u.is_super&&!dashCanEdit('completed')) ncSetView('nc');   // a view-only account (subcontractor console) opens on what its teams must fix
 }
@@ -3414,7 +3427,7 @@ function paintNonCompliance(){
   const body=$('#ncBody'), rep=ncView.rep; if(!body||!rep) return;
   const N=QaNonCompliance, sel=$('#ncOrg'), keep=sel.value, ofType=N.filter(rep.rows,{type:compType()});
   // contractor list and badge are counted for the chosen SLI / SLR type
-  sel.innerHTML='<option value="">Lahat ng contractor</option>'+rep.contractors.map(c=>`<option value="${esc(c.key)}">${esc(c.name)} (${ofType.filter(r=>r.org===c.key&&r.state==='open').length})</option>`).join('');
+  sel.innerHTML='<option value="">All contractors</option>'+rep.contractors.map(c=>`<option value="${esc(c.key)}">${esc(c.name)} (${ofType.filter(r=>r.org===c.key&&r.state==='open').length})</option>`).join('');
   sel.value=rep.contractors.some(c=>c.key===keep)?keep:''; sel.style.display=rep.contractors.length>1?'':'none';
   ncSetBadge(N.summarize(ofType).open);
   const f=ncFilters(), rows=N.filter(rep.rows,f), sum=N.summarize(N.filter(rep.rows,{org:f.org,type:f.type}));

@@ -114,3 +114,10 @@ test('queries and file name', () => {
   assert.ok(!/history|primary_no|address/.test(N.COLUMNS));
   assert.equal(N.fileName('2026-12-21'), 'AHBA_QA_Non_Compliance_2026-12-21.xlsx');
 });
+
+test('daily log contractor filter: one entry per contractor that did a JO, GC first, with counts; a JO without an org is its own entry', () => {
+  const jobs = [job(1, {}), job(2, {}), job(3, { org_id: 'gc' }), job(4, { org_id: null }), job(5, { org_id: 'unknown-org' })];
+  assert.deepEqual(N.contractorsOf(jobs, ORGS).map(c => [c.key, c.name, c.count]), [['gc', 'GC (AHBA)', 1], ['(none)', 'WALANG ORG', 2], ['s1', 'ZZ SUBCON', 2]]);
+  assert.equal(N.contractorKey(jobs[0], ORGS), 's1'); assert.equal(N.contractorKey(jobs[3], ORGS), '(none)'); assert.equal(N.contractorKey(jobs[4], ORGS), '(none)');
+  assert.deepEqual(N.contractorsOf([], ORGS), []);
+});
