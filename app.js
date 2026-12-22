@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-21.7';
+const APP_VERSION='2026-12-22.1';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -289,6 +289,85 @@ const AREA_COORDS={'Quezon City':[14.676,121.043],'Manila':[14.599,120.984],'Mak
 function areaCoord(a){if(!a)return null;if(AREA_COORDS[a])return AREA_COORDS[a];const k=Object.keys(AREA_COORDS).find(x=>x.toLowerCase()===String(a).toLowerCase());return k?AREA_COORDS[k]:null;}
 const SUB_FIELDS=['dispatch_status','driver','tech1','mapping_team','mapping_remarks','dispatched_remarks','ibass_acct_no','job_order_no','vas_no','play_type','special_note','ref_no','new_ref','primary_no','other_contact_no','first_name','middle_name','last_name','house_no','street_name','village','district','brgy','city','in_charge','source_of_sales','referral_name','deleted_at','deleted_by','load_type','current_plan','ticket_no'];
 const safeName=s=>(s||'subscriber').replace(/[\\/:*?"<>|]+/g,'').replace(/\s+/g,' ').trim()||'subscriber';
+// ---------- 🖼 In-page photo lightbox (owner 2026-12-22) ----------
+// Lahat ng picture sa console ay bumubukas DITO, hindi na sa bagong browser tab:
+// Esc / ✕ / click sa dilim = balik sa main window · ←/→ = lipat ng photo ·
+// click sa photo = zoom · ⬇ Download = ISANG photo, filename kapareho ng bulk
+// export ("SUBSCRIBER - LABEL.ext"). Native <dialog>.showModal ang gamit para
+// laging NASA IBABAW ito ng kahit anong modal/dialog (browser top layer).
+const LB_MIME_EXT={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','image/heic':'heic','image/heif':'heif','image/tiff':'tif','image/bmp':'bmp','image/svg+xml':'svg'};
+const lbFileName=(name,label,ext)=>safeName(name)+' - '+safeName(label||'Photo')+'.'+(ext||'jpg');
+(function(){
+  let dlg,img,capEl,cntEl,prevB,nextB,list=[],idx=0;
+  function build(){
+    const st=document.createElement('style');
+    st.textContent='#ahbaLB{border:0;padding:0;background:transparent;max-width:100vw;max-height:100vh;width:100vw;height:100vh;outline:none}'
+      +'#ahbaLB::backdrop{background:rgba(5,20,17,.92)}'
+      +'#ahbaLB .lbWrap{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}'
+      +'#ahbaLB .lbStage{flex:1;display:flex;align-items:center;justify-content:center;width:100%;min-height:0;overflow:auto;padding:14px}'
+      +'#ahbaLB img{max-width:min(94vw,1400px);max-height:82vh;border-radius:10px;box-shadow:0 18px 60px rgba(0,0,0,.5);cursor:zoom-in}'
+      +'#ahbaLB.zoom img{max-width:none;max-height:none;cursor:zoom-out}'
+      +'#ahbaLB .lbBar{flex:none;display:flex;align-items:center;gap:14px;padding:10px 16px 16px;color:#d7e8e0;font-size:12px}'
+      +'#ahbaLB .lbCap{font-weight:700;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+      +'#ahbaLB .lbCnt{color:#8fb7a8;font-size:11px}'
+      +'#ahbaLB button{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;width:38px;height:38px;font-size:16px;cursor:pointer;line-height:1}'
+      +'#ahbaLB button:hover{background:rgba(255,255,255,.24)}'
+      +'#ahbaLB .lbX{position:fixed;top:14px;right:16px}'
+      +'#ahbaLB .lbDl{position:fixed;top:14px;right:66px;width:auto;padding:0 14px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}'
+      +'#ahbaLB .lbPrev{position:fixed;left:14px;top:50%;transform:translateY(-50%)}'
+      +'#ahbaLB .lbNext{position:fixed;right:14px;top:50%;transform:translateY(-50%)}'
+      +'#ahbaLB .lbHint{position:fixed;top:20px;left:18px;font-size:10px;color:#8fb7a8}';
+    document.head.appendChild(st);
+    dlg=document.createElement('dialog'); dlg.id='ahbaLB';
+    dlg.innerHTML='<div class="lbWrap"><span class="lbHint">Esc to go back</span>'
+      +'<button type="button" class="lbDl" title="Download this photo">⬇ Download</button>'
+      +'<button type="button" class="lbX" title="Close (Esc)">✕</button>'
+      +'<button type="button" class="lbPrev" title="Previous (←)">‹</button><button type="button" class="lbNext" title="Next (→)">›</button>'
+      +'<div class="lbStage"><img alt=""></div>'
+      +'<div class="lbBar"><span class="lbCap"></span><span class="lbCnt"></span></div></div>';
+    document.body.appendChild(dlg);
+    img=dlg.querySelector('img'); capEl=dlg.querySelector('.lbCap'); cntEl=dlg.querySelector('.lbCnt');
+    prevB=dlg.querySelector('.lbPrev'); nextB=dlg.querySelector('.lbNext');
+    dlg.querySelector('.lbX').onclick=closeLb;
+    dlg.querySelector('.lbDl').onclick=e=>{e.stopPropagation();lbDownload();};
+    prevB.onclick=e=>{e.stopPropagation();go(-1);};
+    nextB.onclick=e=>{e.stopPropagation();go(1);};
+    img.onclick=e=>{e.stopPropagation();dlg.classList.toggle('zoom');};
+    dlg.onclick=e=>{ if(e.target===dlg||e.target.classList.contains('lbWrap')||e.target.classList.contains('lbStage')) closeLb(); };
+    dlg.addEventListener('cancel',e=>{e.preventDefault();closeLb();});   // Esc = balik sa main window
+    dlg.addEventListener('keydown',e=>{ if(e.key==='ArrowLeft')go(-1); else if(e.key==='ArrowRight')go(1); });
+  }
+  function paint(){
+    const p=list[idx]||{};
+    img.src=p.url; img.alt=p.label||'';
+    capEl.textContent=p.label||'';
+    cntEl.textContent=list.length>1?(idx+1)+' / '+list.length:'';
+    prevB.style.display=nextB.style.display=list.length>1?'':'none';
+    dlg.classList.remove('zoom');
+  }
+  function go(d){ if(list.length<2)return; idx=(idx+d+list.length)%list.length; paint(); }
+  function closeLb(){ try{dlg.close();}catch(_e){} img.src=''; }
+  async function lbDownload(){
+    const p=list[idx]||{};
+    try{
+      const blob=await (await fetch(p.url)).blob();
+      const mime=String(blob.type||'').split(';')[0].toLowerCase();
+      const pathExt=(String(p.url).split('?')[0].match(/\.([a-z0-9]{2,5})$/i)||[])[1];
+      const ext=LB_MIME_EXT[mime]||(pathExt?pathExt.toLowerCase():'')||'jpg';
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+      a.download=lbFileName(p.name,p.label,ext);
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+    }catch(e){ showToast('Photo download failed: '+((e&&e.message)||e)); }
+  }
+  window.openLightbox=function(items,i){
+    if(!dlg) build();
+    list=(items||[]).map(x=>typeof x==='string'?{url:x}:x).filter(x=>x&&x.url);
+    if(!list.length) return;
+    idx=Math.min(Math.max((+i)||0,0),list.length-1);
+    paint();
+    if(!dlg.open){ try{dlg.showModal();}catch(_e){ dlg.show(); } }
+  };
+})();
 let leafMap=null, teamMarkers={}, techIndex={}, trackLayer=null;
 function haversineKm(a,b,c,d){const R=6371,toR=x=>x*Math.PI/180;const dLat=toR(c-a),dLng=toR(d-b);const s=Math.sin(dLat/2)**2+Math.cos(toR(a))*Math.cos(toR(c))*Math.sin(dLng/2)**2;return 2*R*Math.asin(Math.sqrt(s))}
 function isOnline(loc){return loc && loc.location_at && (Date.now()-new Date(loc.location_at))<15*60*1000}
@@ -2683,7 +2762,8 @@ async function openValidate(jobId){
     const imgs=list.length?`<div class="photo-grid" style="max-height:none;padding:0">${list.map(d=>`<a class="ph" href="${photoBase(d.path)}" target="_blank" rel="noopener"><img src="${photoBase(d.path)}" alt="${label}" loading="lazy"></a>`).join('')}</div>`:'<div class="none" style="padding:12px;color:#c2503a;font-size:12px">⚠ No photo submitted</div>';
     return `<div class="doc-sec"><h4>${label} (${list.length})</h4>${imgs}</div>`;
   }).join('');
-  $$('#valDocs .ph').forEach(a=>a.onclick=e=>{e.preventDefault();window.open(a.href,'_blank','noopener,noreferrer');});
+  const valLbItems=cats.flatMap(([c,label])=>docs.filter(d=>d.category===c).map((d,i,arr)=>({url:photoBase(d.path),label:label+(arr.length>1?' '+(i+1):''),name:j.subscriber})));
+  $$('#valDocs .ph').forEach((a,i)=>a.onclick=e=>{e.preventDefault();openLightbox(valLbItems,i);});
   $('#valReason').value='';
   // GC approver remark (GC console only) — load existing note into the field
   const _vgw=$('#valGcNoteWrap'), _vgn=$('#valGcNote');
@@ -3123,6 +3203,8 @@ function renderQaPhotoTiles(container,job,photos){
   }).join(''):'<div class="none">No photos uploaded for this job.</div>';
   container.querySelectorAll('[data-qa-replace]').forEach(b=>b.onclick=()=>openQaPhotoReplacement(job,photos[Number(b.dataset.qaReplace)]));
   container.querySelectorAll('[data-qa-history]').forEach(b=>b.onclick=()=>openQaPhotoHistory(job,photos[Number(b.dataset.qaHistory)]));
+  const tileLbItems=photos.map((p,i)=>({url:photoBase(p.path),label:p.label||('Photo '+(i+1)),name:job&&job.subscriber}));
+  container.querySelectorAll('.ph').forEach((a,i)=>a.onclick=e=>{e.preventDefault();openLightbox(tileLbItems,i);});
 }
 async function openQaPhotoReplacement(job,photo){
   if(!isGcConsole()||!window.QaPhotoCorrections||!QaPhotoCorrections.canReplace(window.dashUser)){showToast('"QA Photo Fix" Edit access (GC console) is required');return;}
@@ -3173,6 +3255,11 @@ async function openQaPhotoHistory(job,photo){
   dlg.querySelector('#qaHistoryTarget').textContent=job.id+' · '+(photo.label||'Selected photo');
   const rows=Array.isArray(result.revisions)?result.revisions:[];
   dlg.querySelector('#qaHistoryRows').innerHTML=rows.length?rows.map(r=>`<section class="qa-history-item"><strong>${qaPhotoText(r.actor_label||r.actor_id||'Dispatcher')}</strong><span> · ${qaPhotoText(fmtWhen(r.corrected_at))}</span><p>${qaPhotoText(r.reason)}</p><div class="qa-correction-preview">${[['Original',r.old_url],['Replacement',r.new_url]].map(([label,url])=>url?`<a href="${qaPhotoText(url)}" target="_blank" rel="noopener"><strong>${label}</strong><img src="${qaPhotoText(url)}" alt="${label} photo"></a>`:'').join('')}</div></section>`).join(''):'<p>No dispatcher corrections recorded for this photo.</p>';
+  dlg.querySelectorAll('.qa-correction-preview').forEach(sec=>{
+    const as=[...sec.querySelectorAll('a')];
+    const items=as.map(a2=>({url:a2.href,label:(photo.label||'Photo')+' — '+((a2.querySelector('strong')||{}).textContent||''),name:(job&&job.subscriber)||(job&&job.id)}));
+    as.forEach((a2,i)=>a2.onclick=e=>{e.preventDefault();openLightbox(items,i);});
+  });
   dlg.querySelector('#qaHistoryClose').onclick=()=>dlg.close();dlg.showModal();
 }
 // Validation cell of the Completed (QA Validation) table — three states (owner 2026-10-22): Pending (+ Validate for editors),
@@ -5520,7 +5607,9 @@ async function openSlrDetail(id){
     .then(r=>r.ok?r.json():[])
     .then(ph=>{ const pw=document.getElementById('slrPhotos'); if(!pw) return;
       pw.innerHTML=ph.length?ph.map(p=>`<a href="${SUPA_URL}/storage/v1/object/public/job-photos/${p.path}" target="_blank" rel="noopener"><img src="${SUPA_URL}/storage/v1/object/public/job-photos/${p.path}" style="width:86px;height:86px;object-fit:cover;border-radius:9px;border:1px solid #e3e8e2" alt="${esc(p.label||'')}" title="${esc(p.label||'')}"></a>`).join('')
-        :'<span style="color:#8a9894">No photos yet.</span>'; })
+        :'<span style="color:#8a9894">No photos yet.</span>';
+      const slrLbItems=ph.map((p,i)=>({url:`${SUPA_URL}/storage/v1/object/public/job-photos/${p.path}`,label:p.label||('Photo '+(i+1)),name:t.subscriber}));
+      pw.querySelectorAll('a').forEach((a,i)=>a.onclick=e=>{e.preventDefault();openLightbox(slrLbItems,i);}); })
     .catch(()=>{});
   fetch(`${SUPA_URL}/rest/v1/rpc/jo_materials`,{method:'POST',headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok(),'Content-Profile':'wims','Content-Type':'application/json'},body:JSON.stringify({p_jo:id})})
     .then(r=>r.ok?r.json():[])
@@ -6411,7 +6500,8 @@ async function openCwDm(a,b,team){
   }catch(e){ $('#dcMsgs').innerHTML='<div style="color:#c2503a;font-size:11px;padding:14px">Could not load.</div>'; }
 }
 function renderCwMsgs(rows){
-  const el=$('#dcMsgs'); el.innerHTML=rows.length?rows.map(m=>{const d=m.role==='dispatch'; const who=(m.sender||(d?'Console':(m.team||''))); const roleTag=(d&&m.sender_role)?` · ${String(m.sender_role).replace(/</g,'&lt;')}`:''; const img=m.image_path?`<a href="${photoBase(m.image_path)}" target="_blank" rel="noopener"><img src="${photoBase(m.image_path)}" alt="photo" style="max-width:200px;max-height:200px;border-radius:9px;display:block;margin:2px 0"></a>`:''; const txt=(m.body||'').trim()?`<div>${(m.body||'').replace(/</g,'&lt;')}</div>`:''; return `<div class="dc-msg ${d?'me':'them'}">${img}${txt}<span>${who.replace(/</g,'&lt;')}${roleTag} · ${fmtWhen(m.created_at)}</span></div>`;}).join(''):'<div style="color:#9aa6a2;font-size:11px;text-align:center;padding:14px">No messages yet.</div>'; el.scrollTop=el.scrollHeight;
+  const el=$('#dcMsgs'); el.innerHTML=rows.length?rows.map(m=>{const d=m.role==='dispatch'; const who=(m.sender||(d?'Console':(m.team||''))); const roleTag=(d&&m.sender_role)?` · ${String(m.sender_role).replace(/</g,'&lt;')}`:''; const img=m.image_path?`<a class="dc-ph" href="${photoBase(m.image_path)}" data-lbn="${String(who||'Chat').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" rel="noopener"><img src="${photoBase(m.image_path)}" alt="photo" style="max-width:200px;max-height:200px;border-radius:9px;display:block;margin:2px 0"></a>`:''; const txt=(m.body||'').trim()?`<div>${(m.body||'').replace(/</g,'&lt;')}</div>`:''; return `<div class="dc-msg ${d?'me':'them'}">${img}${txt}<span>${who.replace(/</g,'&lt;')}${roleTag} · ${fmtWhen(m.created_at)}</span></div>`;}).join(''):'<div style="color:#9aa6a2;font-size:11px;text-align:center;padding:14px">No messages yet.</div>'; el.scrollTop=el.scrollHeight;
+  el.querySelectorAll('a.dc-ph').forEach(a=>a.onclick=e=>{e.preventDefault();openLightbox([{url:a.href,label:'Chat photo',name:a.dataset.lbn||'Chat'}],0);});
 }
 async function sendCw(){
   const inp=$('#dcInput'); const v=(inp.value||'').trim(); if((!v && !cwPhotoFile)||!cwCur)return;
@@ -6542,7 +6632,7 @@ async function renderAnnounceBar(){
     bar.innerHTML=`${img}<div style="flex:1;min-width:0"><div style="font-weight:800;font-size:9px;letter-spacing:.06em;opacity:.85">${rec?'🏆 RECOGNITION':'📢 ANNOUNCEMENT'} · ${esc(a.audience||'all').toUpperCase()}</div><div style="font-weight:800;font-size:13px">${esc(a.title||'Announcement')}</div><div style="font-size:11px;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.body||'')}</div></div>${rm}`;
     bar.classList.remove('hidden');
     const b=$('#annBarRm'); if(b) b.onclick=()=>removeAnnounce(b.dataset.id);
-    const im=$('#annBarImg'); if(im) im.onclick=()=>window.open(photoBase(a.photo_path),'_blank','noopener,noreferrer');
+    const im=$('#annBarImg'); if(im) im.onclick=()=>openLightbox([{url:photoBase(a.photo_path),label:a.title||'Announcement',name:'AHBA announcement'}],0);
   }catch(e){ bar.classList.add('hidden'); }
 }
 async function removeAnnounce(id){

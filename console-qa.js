@@ -437,7 +437,9 @@
         $('#dt_close').onclick = closeModal;
         var urls = {};
         var fill = function (path, sel) { if (!path) return; api.photoUrl(path).then(function (u) { urls[path] = u; rootEl.querySelectorAll(sel).forEach(function (img) { img.src = u; }); }); };
-        r.photos.forEach(function (p) { var box = rootEl.querySelector('[data-ph="' + (p.item_id || 'x') + '"]'); if (!box) return; var img = document.createElement('img'); img.alt = p.label || ''; img.title = p.label || ''; box.appendChild(img); api.photoUrl(p.path).then(function (u) { urls[p.path] = u; img.src = u; img.onclick = function () { window.open(u, '_blank', 'noopener'); }; }); });
+        // In-page lightbox (owner 2026-12-22): isang listahan para sa buong audit — may ←/→ at download; fallback sa new tab kung wala ang helper.
+        var lbAll = [];
+        r.photos.forEach(function (p) { var box = rootEl.querySelector('[data-ph="' + (p.item_id || 'x') + '"]'); if (!box) return; var img = document.createElement('img'); img.alt = p.label || ''; img.title = p.label || ''; box.appendChild(img); api.photoUrl(p.path).then(function (u) { urls[p.path] = u; img.src = u; var k = lbAll.push({ url: u, label: p.label || '', name: a.subscriber }) - 1; img.onclick = function () { if (window.openLightbox) openLightbox(lbAll, k); else window.open(u, '_blank', 'noopener'); }; }); });
         fill(a.subscriber_signature_path, '[data-sig="' + a.subscriber_signature_path + '"]'); fill(a.inspector_signature_path, '[data-sig="' + a.inspector_signature_path + '"]');
         $('#dt_print').onclick = function () { printForm(r, urls); };
         var re = $('#dt_reopen'); if (re) re.onclick = function () { var why = prompt('Reason for reopening ' + a.id + ' (the inspector will be able to edit and resubmit):'); if (why == null) return; api.reopenAudit(a.id, { by: user.username, reason: why }).then(function () { toast(a.id + ' reopened'); closeModal(); render(); }).catch(function (e) { toast('Failed: ' + e.message); }); };
@@ -445,7 +447,8 @@
           api.getInstallPhotos(a.job_id).then(function (ps) {
             var box = $('#dt_iph'); if (!box) return;
             box.innerHTML = ps.length ? '' : '<span class="cq-age">No close-out photos on the JO.</span>';
-            ps.forEach(function (p) { var img = document.createElement('img'); img.src = p.url; img.alt = p.label || ''; img.title = p.label || ''; img.style.cursor = 'pointer'; img.onclick = function () { window.open(p.url, '_blank', 'noopener'); }; box.appendChild(img); });
+            var iphItems = ps.map(function (p, i2) { return { url: p.url, label: p.label || ('Photo ' + (i2 + 1)), name: a.subscriber }; });
+            ps.forEach(function (p, i2) { var img = document.createElement('img'); img.src = p.url; img.alt = p.label || ''; img.title = p.label || ''; img.style.cursor = 'pointer'; img.onclick = function () { if (window.openLightbox) openLightbox(iphItems, i2); else window.open(p.url, '_blank', 'noopener'); }; box.appendChild(img); });
           }).catch(function (e) { var box = $('#dt_iph'); if (box) box.innerHTML = '<span class="cq-age">Could not load close-out photos: ' + esc(e.message) + '</span>'; });
           if (canEdit) loadJobReturn(a, id);
         }
@@ -569,7 +572,7 @@
         modal(html);
         $('#rd_x').onclick = closeModal;
         rootEl.querySelectorAll('[data-aview]').forEach(function (l) { l.onclick = function (e) { e.preventDefault(); openDetail(l.dataset.aview); }; });
-        r.audits.forEach(function (b) { var box = rootEl.querySelector('[data-rph="' + b.audit.id + '"]'); if (!box) return; b.photos.filter(function (p) { return b.items.some(function (it) { return it.item_id === p.item_id && it.result === 'fail'; }); }).forEach(function (p) { var img = document.createElement('img'); img.alt = p.label || ''; img.title = p.label || ''; box.appendChild(img); api.photoUrl(p.path).then(function (u) { img.src = u; img.onclick = function () { window.open(u, '_blank', 'noopener'); }; }); }); });
+        r.audits.forEach(function (b) { var box = rootEl.querySelector('[data-rph="' + b.audit.id + '"]'); if (!box) return; var lbR = []; b.photos.filter(function (p) { return b.items.some(function (it) { return it.item_id === p.item_id && it.result === 'fail'; }); }).forEach(function (p) { var img = document.createElement('img'); img.alt = p.label || ''; img.title = p.label || ''; box.appendChild(img); api.photoUrl(p.path).then(function (u) { img.src = u; var k = lbR.push({ url: u, label: p.label || '', name: b.audit.subscriber }) - 1; img.onclick = function () { if (window.openLightbox) openLightbox(lbR, k); else window.open(u, '_blank', 'noopener'); }; }); }); });
         wireOverride(rootEl, function () { openRect(id); });
         var re = $('#rd_re'); if (re) re.onclick = function () { reinspectDialog(x); };
         var dl = $('#rd_dl'); if (dl) dl.onclick = function () { deadlineDialog(x); };
