@@ -63,8 +63,8 @@
     }
     function teamPhoto(a, p) {
       var box = rootEl.querySelector('[data-tph="' + a.id + '"]'); if (!box) return;
-      var img = document.createElement('img'); img.alt = p.label || ''; img.title = p.label || ''; box.appendChild(img);
-      api.photoUrl(p.path).then(function (u) { img.src = u; img.onclick = function () { window.open(u, '_blank', 'noopener'); }; }).catch(function () {});
+      var img = document.createElement('img'), lb = box._lb || (box._lb = []); img.alt = p.label || ''; img.title = p.label || ''; img.style.cursor = 'pointer'; box.appendChild(img);
+      api.photoUrl(p.path).then(function (u) { img.src = u; var k = lb.push({ url: u, label: p.label || '', name: a.subscriber }) - 1; img.onclick = function () { if (window.openLightbox) openLightbox(lb, k); else window.open(u, '_blank', 'noopener'); }; }).catch(function () {});
     }
     function open(id) {
       var t = ++S.openSeq;
