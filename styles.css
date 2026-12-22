@@ -305,3 +305,38 @@ html,body{overflow-x:hidden;max-width:100%}
   color:#6d7d78;padding:3px 9px;cursor:pointer;margin-left:4px}
 .sat-quick:hover{border-color:#0e4f45;color:#102925}
 .sat-btn[disabled]{background:#9aa8a3;cursor:progress}
+
+/* ---- QA loads on the Dashboard (qa-08). Own class names: the view-only CSS disables .assign-btn and .filter-chips buttons. ---- */
+.qd-mode{display:inline-flex;margin:10px 16px 0;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
+.qd-mode button{border:0;background:#fff;padding:7px 12px;font:800 11px Manrope,sans-serif;color:#56655f;cursor:pointer}
+.qd-mode button.on{background:#102925;color:#fff}
+.qd-mode button b{margin-left:5px;background:#2f8fd0;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px}
+.qd-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px 0}
+.qd-lab{font:800 9px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#8a9894}
+.qd-sel,.qd-q{height:32px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 8px;font:600 11px 'DM Sans',sans-serif;color:var(--ink);max-width:210px}
+.qd-q{min-width:220px}
+.qd-btn{height:32px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 12px;font:800 11px Manrope,sans-serif;color:#33443f;cursor:pointer}
+.qd-link{border:0;background:none;padding:0;color:#1668a8;font:700 11px 'DM Sans',sans-serif;cursor:pointer;text-decoration:underline}
+.qd-note{flex-basis:100%;font-size:11px;color:#56655f}
+.qd-err{color:#b3372a;font-weight:700}
+.qd-chip{border-color:#8cc4ea;background:#f3f9fe;max-width:250px}
+.qd-chip.qd-on{box-shadow:0 0 0 2px #2f8fd0}
+.qd-chip .qd-ck{flex:none;margin:0}
+.qd-tag{flex:none;background:#2f8fd0;color:#fff;border-radius:5px;padding:2px 5px;font:800 8px Manrope,sans-serif;letter-spacing:.05em}
+.qd-body{min-width:0;display:flex;flex-direction:column;line-height:1.2}
+.qd-body b{font:800 10.5px Manrope,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qd-body small{font-size:9px;color:#6b7a75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qd-old{color:#b3372a;font-weight:800}
+.qd-block{position:absolute;height:20px;border-radius:6px;padding:3px 6px;font:600 9px 'DM Sans',sans-serif;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;box-sizing:border-box;background:#e3f1fb;color:#0b4a75;border:1px solid #8cc4ea}
+.qd-block b{font:800 8.5px Manrope,sans-serif;letter-spacing:.04em}
+.qd-block.qd-en-route,.qd-block.qd-on-site,.qd-block.qd-in-progress{background:#fff4cf;color:#7a5f08;border-color:#f0e2a6}
+.qd-block.qd-done{background:#e7f7ef;color:#0b5e44;border-color:#9fe1cb}
+.qd-tip{position:fixed;z-index:9999;display:none;width:324px;max-width:calc(100vw - 16px);background:#fff;border:1px solid #cfd8d3;border-radius:12px;box-shadow:0 12px 34px rgba(16,41,37,.24);overflow:hidden;pointer-events:none;font:500 11px 'DM Sans',sans-serif;color:var(--ink)}
+.qd-tip-h{background:#2f8fd0;color:#fff;padding:8px 12px;font:800 11px Manrope,sans-serif;letter-spacing:.03em}
+.qd-tip-h.qd-jo{background:#11825f}
+.qd-tip table,.qd-dlg table{width:100%;border-collapse:collapse}
+.qd-tip th,.qd-dlg th{text-align:left;vertical-align:top;white-space:nowrap;padding:4px 8px 4px 12px;color:#6b7a75;font-weight:600;width:1%}
+.qd-tip td,.qd-dlg td{padding:4px 12px 4px 4px;font-weight:700;word-break:break-word}
+.qd-dlg{border:0;border-radius:14px;padding:0;width:420px;max-width:calc(100vw - 24px);box-shadow:0 20px 50px rgba(16,41,37,.3);font:500 12px 'DM Sans',sans-serif;color:var(--ink)}
+.qd-dlg::backdrop{background:rgba(16,41,37,.35)}
+.qd-dlg-foot{display:flex;justify-content:flex-end;padding:10px 12px}

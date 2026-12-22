@@ -318,8 +318,11 @@
         </div>
         <article class="panel full-table" style="margin-bottom:12px">
           <div class="filter-row"><div><h2 style="font:800 13px Manrope;margin:0">For Dispatch · drag onto a team</h2><p style="font-size:10px;color:#8a9894;margin:4px 0 0">Drag a JO onto a team row and time to schedule it. Drag a block to reschedule, or drop it back here to unassign (↩ For Dispatch); click for info/status.</p></div></div>
+          <div id="tlLoadMode" class="qd-mode" hidden><button type="button" data-qdmode="jo" class="on">JO loads</button><button type="button" data-qdmode="qa">QA loads <b id="tlQaCount">0</b></button></div>
+          <div id="tlQaBar" class="qd-bar" hidden></div>
           <div id="tlBacklog" style="display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px"></div>
           <div id="tlCounts" class="tl-counts"></div>
+          <div id="tlQaCounts" class="tl-counts" hidden></div>
         </article>
         <article class="panel" style="overflow:auto;padding-bottom:6px"><div id="tlGrid" class="tl-grid"></div></article>
         <article class="panel full-table" style="margin-top:12px">
@@ -927,7 +930,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="ahba-cloud.js?v=2026-12-22.1"></script>
   <!-- QA Audit (field inspections) — pure modules, mounted lazily by initQA() when the QA Audit page is opened -->
-  <script src="qa-core.js?v=2026-12-22.1"></script><script src="qa-subscriber-info.js?v=2026-12-22.1"></script><script src="qa-monthly-report.js?v=2026-12-22.1"></script><script src="qa-validation-report.js?v=2026-12-22.1"></script><script src="qa-noncompliance.js?v=2026-12-22.1"></script><script src="qa-api.js?v=2026-12-22.1"></script><script src="console-qa.js?v=2026-12-22.1"></script><script src="console-qa-findings.js?v=2026-12-22.1"></script>
+  <script src="qa-core.js?v=2026-12-22.1"></script><script src="qa-team-dispatch.js?v=2026-12-22.1"></script><script src="console-qa-dispatch.js?v=2026-12-22.1"></script><script src="qa-subscriber-info.js?v=2026-12-22.1"></script><script src="qa-monthly-report.js?v=2026-12-22.1"></script><script src="qa-validation-report.js?v=2026-12-22.1"></script><script src="qa-noncompliance.js?v=2026-12-22.1"></script><script src="qa-api.js?v=2026-12-22.1"></script><script src="console-qa.js?v=2026-12-22.1"></script><script src="console-qa-findings.js?v=2026-12-22.1"></script>
   <script src="fms-core.js?v=2026-12-22.1"></script><script src="fms-api.js?v=2026-12-22.1"></script><script src="console-fms.js?v=2026-12-22.1"></script>
   <script src="sat-data.js?v=2026-12-22.1"></script><script src="console-sat.js?v=2026-12-22.1"></script>
 </body>

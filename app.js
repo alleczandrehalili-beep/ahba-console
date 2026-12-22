@@ -1615,9 +1615,27 @@ function tlBuildFilterOptions(pool){
   if(bsel){ const cur=bsel.value; const di=dsel?dsel.value:''; const bs=[...new Set(pool.filter(j=>!di||String(j.district||'')===di).map(j=>(j.brgy||'')).filter(Boolean))].sort();
     bsel.innerHTML='<option value="">All barangays</option>'+bs.map(b=>`<option ${b===cur?'selected':''}>${(b||'').replace(/</g,'&lt;')}</option>`).join(''); if(!bs.includes(cur)) bsel.value=''; }
 }
+// ---- QA loads on the Dashboard (qa-08, owner 2026-12-22). GC console only; the module is console-qa-dispatch.js. ----
+function qaDispJobRows(id){
+  const j=jobs.find(x=>x.id===id)||(dashHist||[]).find(x=>x.id===id); if(!j) return null;
+  const rows=[], add=(k,v)=>{ if(v!=null&&String(v).trim()!=='') rows.push([k,String(v)]); };
+  add('Subscriber',j.subscriber); add('Address',j.address); add('Barangay',j.brgy); add('District',j.district?'District '+j.district:''); add('Contact',j.primary_no);
+  add('JO no.',j.job_order_no); add('Account no.',j.ibass_acct_no); add('Load type',j.load_type||'SLI'); add('Service',[j.service_type,j.plan].filter(Boolean).join(' · '));
+  add('Status',statusLabel(j.status)); add('Team',j.team); add('Schedule',j.schedule); add('Priority',j.priority); add('Dispatched',(Number(j.dispatch_count)||0)+'x'); add('Dispatcher remarks',j.dispatched_remarks);
+  return {title:(j.load_type||'SLI')+' · '+j.id, rows};
+}
+function qaDispInit(){
+  if(window.QaDisp||!window.ConsoleQaDispatch||!window.QaTeamDispatch||!window.QaApi||!window.dashAuthClient||!isGcConsole()) return;
+  const api=QaApi.create(window.dashAuthClient,{username:(window.dashUser||{}).username||'',supaUrl:SUPA_URL,anonKey:SUPA_KEY});
+  window.QaDisp=ConsoleQaDispatch.create({api, teams:()=>teams, today:manilaToday, canEdit:()=>dashCanEdit('timeline')&&!dashHist, toast:showToast,
+    axis:{start:TL_START,hours:TL_HOURS}, jobRows:qaDispJobRows,
+    rerender:()=>{ if($('#timelinePage')?.classList.contains('active')) renderTimeline(); },
+    push:(team,n,date)=>pushNotify({team,title:'New QA load',body:`${n} QA inspection${n>1?'s':''} for ${date}`,url:'mobile.html'})});
+}
 function renderTimeline(){
   const dEl=$('#tlDate'); if(dEl){ if(!dEl.value) dEl.value=manilaToday(); dEl.onchange=onDashDateChange; }
   const date=dEl?dEl.value:manilaToday();
+  qaDispInit(); if(window.QaDisp) QaDisp.sync(date);   // QA loads (qa-08): fetches in the background, re-renders only on a change
   const hist=!!dashHist, SRC=hist?dashHist:jobs;
   // Same dynamics as the Dispatch Board: For Dispatch = today's WORKING SET (load_date today
   // or none). Leftover loads from previous days only appear here AFTER the dispatcher/superadmin
@@ -1648,7 +1666,7 @@ function renderTimeline(){
   // Status-bar filter: when a non-"For Dispatch" status is selected, hide the backlog (it IS For Dispatch).
   const showBacklog = !tlStatusFilter || tlStatusFilter==='fordispatch';
   if(bl){
-    bl.innerHTML=(showBacklog&&backlog.length)?backlog.map(j=>{const dc=Number(j.dispatch_count)||0;const note=(isGcConsole()&&gcNoteIds.has(j.id))?'<span title="May internal remark">📝</span>':'';const dcb=`<span class="redispatch dc${dc===0?'0':Math.min(dc,5)}" style="font-size:8px;padding:1px 5px;flex:none" title="${dc===0?'Not yet dispatched':'Dispatched '+dc+'x'}">⟳${dc}x</span>`;const sub=(j.subscriber||'(no name)').replace(/</g,'&lt;').slice(0,22);const jo=(j.job_order_no||'No J.O. #').replace(/</g,'&lt;').slice(0,18);const by=tlBy(j).replace(/</g,'&lt;').slice(0,34);return `<span class="tl-chip" draggable="true" data-tljob="${j.id}" data-tlsearch="${tlSearchText(j)}"><div class="tl-chip-body"><b class="tl-chip-sub">${sub}</b><span class="tl-chip-jo">J.O. ${jo}</span><span class="tl-chip-by">Agent: ${by}</span></div>${note}${dcb}</span>`;}).join(''):`<span style="color:#9aa6a2;font-size:11px">${showBacklog?'No waiting unscheduled load.':'(For Dispatch hidden — '+tlStatusFilter+' selected)'}</span>`;
+    bl.innerHTML=(showBacklog&&backlog.length)?backlog.map(j=>{const dc=Number(j.dispatch_count)||0;const note=(isGcConsole()&&gcNoteIds.has(j.id))?'<span title="May internal remark">📝</span>':'';const dcb=`<span class="redispatch dc${dc===0?'0':Math.min(dc,5)}" style="font-size:8px;padding:1px 5px;flex:none" title="${dc===0?'Not yet dispatched':'Dispatched '+dc+'x'}">⟳${dc}x</span>`;const sub=(j.subscriber||'(no name)').replace(/</g,'&lt;').slice(0,22);const jo=(j.job_order_no||'No J.O. #').replace(/</g,'&lt;').slice(0,18);const by=tlBy(j).replace(/</g,'&lt;').slice(0,34);return `<span class="tl-chip" draggable="true" data-tljob="${j.id}" data-qdjo="${j.id}" data-tlsearch="${tlSearchText(j)}"><div class="tl-chip-body"><b class="tl-chip-sub">${sub}</b><span class="tl-chip-jo">J.O. ${jo}</span><span class="tl-chip-by">Agent: ${by}</span></div>${note}${dcb}</span>`;}).join(''):`<span style="color:#9aa6a2;font-size:11px">${showBacklog?'No waiting unscheduled load.':'(For Dispatch hidden — '+tlStatusFilter+' selected)'}</span>`;
   }
   // Clicksoft-style status history feed
   renderTimelineHistory();
@@ -1692,7 +1710,7 @@ function renderTimeline(){
       const win=`${tlFmtHour(startMin/60)}–${tlFmtHour(endMin/60)}`;
       const mark=bumped?'↪ ':'';
       const note=(isGcConsole()&&gcNoteIds.has(j.id))?'📝':'';
-      return `<div class="tl-block${bumped?' tl-bumped':''}" draggable="true" data-tlblock="${j.id}" data-tlsearch="${tlSearchText(j)}" style="left:${left}%;width:${w}%;background:${c.bg};color:${c.fg};border:1px solid ${c.bd}" title="${note?'📝 May internal remark · ':''}${mark}${j.id} · ${(j.subscriber||'').replace(/"/g,'&quot;')} · ${statusLabel(j.status)} · ${win} · Agent: ${tlBy(j).replace(/"/g,'&quot;')}${bumped?' (auto-moved after previous job ran long)':''}">${note}${mark}${String(j.id).replace('WO-','')}<small>${(j.subscriber||'').replace(/</g,'&lt;').slice(0,16)}</small></div>`;
+      return `<div class="tl-block${bumped?' tl-bumped':''}" draggable="true" data-tlblock="${j.id}" data-qdjo="${j.id}" data-tlsearch="${tlSearchText(j)}" style="left:${left}%;width:${w}%;background:${c.bg};color:${c.fg};border:1px solid ${c.bd}" title="${note?'📝 May internal remark · ':''}${mark}${j.id} · ${(j.subscriber||'').replace(/"/g,'&quot;')} · ${statusLabel(j.status)} · ${win} · Agent: ${tlBy(j).replace(/"/g,'&quot;')}${bumped?' (auto-moved after previous job ran long)':''}">${note}${mark}${String(j.id).replace('WO-','')}<small>${(j.subscriber||'').replace(/</g,'&lt;').slice(0,16)}</small></div>`;
     }).join('');
     // Assigned account + designated driver / technician for this team's current shift
     const acct=s.account||t.account||'';
@@ -1703,9 +1721,10 @@ function renderTimeline(){
     const crewLine=crew?`<span class="tl-crew">${crew}</span>`:(acct?'':'<span class="tl-crew" style="color:#b6c0bc">— not signed in —</span>');
     const loadCount=(tlStatusFilter?drawJobs.length:dayJobs.length);
     const cntBadge=loadCount?`<span class="tl-team-cnt" title="${loadCount} load(s) for this team">${loadCount}</span>`:'';
-    html+=`<div class="tl-row"><div class="tl-team"><div class="tl-team-name"><span style="width:7px;height:7px;border-radius:50%;background:${dot};display:inline-block;margin-right:6px;flex:none"></span>${t.code}${cntBadge}</div>${acctLine}${crewLine}</div><div class="tl-track" data-tlteam="${t.code}">${blocks}</div></div>`;
+    const qx=window.QaDisp?QaDisp.trackExtra(t.code):{html:'',height:0};   // QA loads of this team: a second band under the JO blocks
+    html+=`<div class="tl-row"><div class="tl-team"><div class="tl-team-name"><span style="width:7px;height:7px;border-radius:50%;background:${dot};display:inline-block;margin-right:6px;flex:none"></span>${t.code}${cntBadge}</div>${acctLine}${crewLine}</div><div class="tl-track" data-tlteam="${t.code}"${qx.height?` style="height:${qx.height}px"`:''}>${blocks}${qx.html}</div></div>`;
   });
-  const g=$('#tlGrid'); if(g){ g.innerHTML=html; injectIcons(); if(hist){ $$('#tlGrid [data-tlblock]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); openJobDetail(b.dataset.tlblock); }); } else { wireTimelineDnD(date); } }
+  const g=$('#tlGrid'); if(g){ g.innerHTML=html; injectIcons(); if(hist){ $$('#tlGrid [data-tlblock]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); openJobDetail(b.dataset.tlblock); }); } else { wireTimelineDnD(date); } if(window.QaDisp) QaDisp.wire(); }
   // Status tally banner — full day's counts (stable), clickable to filter the Gantt by status.
   renderTimelineCounts(inDayPool.filter(tlPassOrg));   // counts + Excel export follow the org scope
   // Search box: highlight matching job orders (backlog + scheduled blocks)
