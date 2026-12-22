@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-22.7';
+const APP_VERSION='2026-12-22.8';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -1185,7 +1185,7 @@ async function jobPhotoRemove(job,photo){
   histLog(job.id,`📷 Photo replaced via console by ${jobPhotoWho()}: ${photo.label||''}`);
 }
 async function jobPhotoComplete(job,mode){
-  if(mode!=='resubmit'){ applyStatusUpdate(job.id,'completed',''); return; }
+  if(mode!=='resubmit'){ if(await portReadingEnsure(job)) applyStatusUpdate(job.id,'completed',''); else throw new Error('Port reading is required — the JO was NOT completed'); return; }
   // A JO QA returned: back to Completed = "Re-submitted" for QA. completed_at is left alone (the first completion is the date of completion).
   if(!window.AHBASyncFields) throw new Error('Not connected — reload the page');
   const r=await window.AHBASyncFields(job,{status:'completed'},{ifStatus:'in-progress'});
@@ -1193,14 +1193,98 @@ async function jobPhotoComplete(job,mode){
   histLog(job.id,`Re-submitted to QA via console by ${jobPhotoWho()}`);
   const local=findJob(job.id); if(local) local.status='completed';
 }
+// ---------- 🔌 Port requirement on a console close-out (owner 2026-12-22) ----------
+// Kapareho ng mobile (ports-01): bago maisulat ang Completed mula sa console, kailangan may
+// port reading ang JO. Kung mayroon na (galing sa phone), tuloy agad; kung wala, ang console
+// user mismo ang magta-type ng NAP stencil at magmamarka ng Vacant/Occupied sa dialog.
+// Saklaw: lahat ng SLI types; exempt ang SLR-TICKET at MDU DOCSIS (walang NAP).
+// Ang QA "Re-submitted" na light path ay HINDI naka-gate (unang completion lang), kagaya sa mobile.
+const portNpCountC = v => { const m=String(v||'').toUpperCase().match(/NP\s*(\d+(?:\s*-\s*\d+)*)/); return m?m[1].split('-').length:0; };
+const portAppliesC = j => !!j && (j.load_type||'SLI')!=='SLR-TICKET' && !/DOCSIS/i.test(j.dwelling_type||'');
+async function portReadingEnsure(j){
+  if(!portAppliesC(j)) return true;
+  try{
+    const r=await fetch(`${SUPA_URL}/rest/v1/job_port_readings?select=job_id&job_id=eq.${encodeURIComponent(j.id)}&limit=1`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    if((await r.json()).length) return true;   // may reading na mula sa phone
+  }catch(e){ showToast('❌ Could not check the port reading — the JO was NOT completed. '+(e.message||e)); return false; }
+  return portReadingDialog(j);
+}
+function portReadingDialog(j){
+  return new Promise(resolve=>{
+    const old=document.getElementById('cpDlg'); if(old) old.remove();
+    const dlg=document.createElement('dialog'); dlg.id='cpDlg';
+    dlg.style.cssText='border:0;border-radius:14px;padding:0;max-width:430px;width:92vw;box-shadow:0 18px 60px rgba(0,0,0,.35)';
+    document.body.appendChild(dlg);
+    const st={stencil:'',cur:0,marks:[]};
+    function paint(){
+      const n=portNpCountC(st.stencil), N=n*8; if(st.cur>=n) st.cur=0;
+      const done=n>0 && st.marks.slice(0,N).filter(Boolean).length===N;
+      let h='<div style="padding:16px 16px 14px;font:13px system-ui;color:#1b2b27">'
+        +'<div style="font-weight:800;font-size:14px">🔌 Port availability upon completion <span style="color:#c2503a">· REQUIRED</span></div>'
+        +'<div style="font-size:11px;color:#56655f;margin-top:3px">'+esc(j.id)+' · '+esc(j.subscriber||'')+' — walang reading mula sa phone; i-type ang NAP stencil at markahan ang bawat port.</div>'
+        +'<div style="font-size:11px;font-weight:700;color:#4a5c56;margin-top:10px">NAP Stencil</div>'
+        +'<input id="cpSten" value="'+esc(st.stencil)+'" autocapitalize="characters" spellcheck="false" placeholder="e.g. QCY03 LP114 NP1-2" style="width:100%;box-sizing:border-box;border:1px solid #dfe5df;border-radius:9px;padding:9px;font-family:monospace;font-size:13px;text-transform:uppercase;margin-top:3px">';
+      if(!n){ h+='<div style="font-size:10.5px;font-weight:700;color:#c2503a;margin-top:5px">I-type ang stencil na may NP number — bawat NP = 8 ports (NP1 → 8 · NP1-2 → 16 · NP1-2-3 → 24)</div>'; }
+      else{
+        h+='<div style="font-size:10.5px;font-weight:700;color:#0e6f52;margin-top:5px">✓ '+n+' NP box'+(n>1?'es':'')+' = '+N+' ports</div>';
+        if(n>1){ h+='<div style="display:flex;gap:6px;margin-top:7px">'+Array.from({length:n}).map((_,b)=>{
+          const mk=st.marks.slice(b*8,b*8+8).filter(Boolean).length;
+          return '<button type="button" data-cpnp="'+b+'" style="flex:1;border:1px solid '+(b===st.cur?'#107b5e':'#dfe5df')+';background:'+(b===st.cur?'#107b5e':'#fff')+';color:'+(b===st.cur?'#fff':'#56655f')+';border-radius:8px;padding:6px 4px;font-weight:800;font-size:11px;cursor:pointer">NP'+(b+1)+(mk===8?' ✓':' · '+mk+'/8')+'</button>';
+        }).join('')+'</div>'; }
+        h+='<div style="display:grid;grid-template-columns:34px 1fr 1fr;margin-top:8px;border:1px solid #e3e8e2;border-radius:9px;overflow:hidden">'
+          +'<div style="background:#0e3531;padding:6px 4px"></div>'
+          +'<div style="background:#0e3531;color:#eaf5f1;font-weight:800;font-size:10px;padding:6px 4px;text-align:center">VACANT<br><small style="font-weight:600;font-size:8px">(available)</small></div>'
+          +'<div style="background:#5c1f18;color:#fbe9e7;font-weight:800;font-size:10px;padding:6px 4px;text-align:center">OCCUPIED<br><small style="font-weight:600;font-size:8px">(not available)</small></div>';
+        for(let p=0;p<8;p++){ const i=st.cur*8+p;
+          h+='<div style="font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center;background:#f4f8f5;border-top:1px solid #e9eeeb">P'+(p+1)+'</div>';
+          [['vacant','#18a57b'],['occupied','#c2503a']].forEach(pv=>{
+            h+='<label style="display:flex;justify-content:center;align-items:center;padding:7px 0;border-top:1px solid #e9eeeb;cursor:pointer"><input type="radio" name="cp_'+i+'" data-cpm="'+i+'" data-cpv="'+pv[0]+'" '+(st.marks[i]===pv[0]?'checked':'')+' style="width:16px;height:16px;accent-color:'+pv[1]+'"></label>';
+          });
+        }
+        const vac=st.marks.slice(0,N).filter(v=>v==='vacant').length;
+        const per=n>1?' ('+Array.from({length:n}).map((_,b)=>'NP'+(b+1)+': '+st.marks.slice(b*8,b*8+8).filter(v=>v==='vacant').length).join(' · ')+')':'';
+        h+='</div><div style="margin-top:7px;font-weight:800;font-size:12px;color:#0b5e44">Vacant: '+vac+' / '+N+per+'</div>';
+      }
+      h+='<div id="cpErr" style="font-size:11px;font-weight:700;color:#c2503a;margin-top:6px"></div>'
+        +'<div style="display:flex;gap:8px;margin-top:12px">'
+        +'<button type="button" id="cpCancel" style="flex:1;border:1px solid #dfe5df;background:#fff;border-radius:9px;padding:9px;font-weight:800;font-size:12px;color:#56655f;cursor:pointer">Cancel — NOT completed</button>'
+        +'<button type="button" id="cpSave" '+(done?'':'disabled')+' style="flex:1;border:0;background:'+(done?'#107b5e':'#b9cfc6')+';border-radius:9px;padding:9px;font-weight:800;font-size:12px;color:#fff;cursor:'+(done?'pointer':'default')+'">Save ports & complete</button>'
+        +'</div></div>';
+      dlg.innerHTML=h;
+      const inp=dlg.querySelector('#cpSten');
+      inp.oninput=()=>{ const was=portNpCountC(st.stencil); st.stencil=inp.value; if(portNpCountC(st.stencil)!==was){ st.marks=[]; st.cur=0; const k=inp.selectionStart; paint(); const i2=dlg.querySelector('#cpSten'); i2.focus(); try{ i2.setSelectionRange(k,k); }catch(_e){} } };
+      dlg.querySelectorAll('[data-cpnp]').forEach(b=>b.onclick=()=>{ st.cur=+b.dataset.cpnp; paint(); });
+      dlg.querySelectorAll('[data-cpm]').forEach(r2=>r2.onchange=()=>{ st.marks[+r2.dataset.cpm]=r2.dataset.cpv; paint(); });
+      dlg.querySelector('#cpCancel').onclick=()=>{ try{dlg.close();}catch(_e){} };
+      dlg.querySelector('#cpSave').onclick=async()=>{
+        const n2=portNpCountC(st.stencil), N2=n2*8;
+        if(!n2||st.marks.slice(0,N2).filter(Boolean).length!==N2) return;
+        const sv=dlg.querySelector('#cpSave'); sv.disabled=true; sv.textContent='Saving…';
+        const ports=[]; let vac=0;
+        for(let i=0;i<N2;i++){ const v=st.marks[i]; if(v==='vacant')vac++; ports.push({np:Math.floor(i/8)+1,port:(i%8)+1,status:v}); }
+        try{
+          const client=window.dashAuthClient; if(!client) throw new Error('Not signed in — reload the page');
+          const {error}=await client.from('job_port_readings').upsert(
+            {job_id:j.id,team:j.team||'CONSOLE',stencil:st.stencil.trim().toUpperCase(),np_count:n2,total_ports:N2,vacant_count:vac,ports},{onConflict:'job_id'});
+          if(error) throw error;
+          histLog(j.id,`🔌 Port reading filed via console by ${jobPhotoWho()}: ${st.stencil.trim().toUpperCase()} — ${vac}/${N2} vacant`);
+          dlg.dataset.saved='1'; try{dlg.close();}catch(_e){}
+        }catch(e){ sv.disabled=false; sv.textContent='Save ports & complete'; const er=dlg.querySelector('#cpErr'); if(er) er.textContent='Not saved: '+(e.message||e); }
+      };
+    }
+    dlg.addEventListener('close',()=>{ const ok=dlg.dataset.saved==='1'; dlg.remove(); resolve(ok); });
+    paint(); dlg.showModal();
+  });
+}
 async function jobCompleteWithPhotos(jobId){
   const j=findJob(jobId); if(!j) return;
   const JP=jobPhotosInit();
-  if(!JP||!ConsoleJobPhotos.applies(j)){ applyStatusUpdate(jobId,'completed',''); return; }
+  if(!JP||!ConsoleJobPhotos.applies(j)){ if(await portReadingEnsure(j)) applyStatusUpdate(jobId,'completed',''); return; }
   const btn=$('#jdApply'), old=btn?btn.textContent:''; if(btn){ btn.disabled=true; btn.textContent='Checking photos…'; }
   try{
     const r=await JP.check(j);
-    if(r.ok) applyStatusUpdate(jobId,'completed','');
+    if(r.ok){ if(await portReadingEnsure(j)) applyStatusUpdate(jobId,'completed',''); }
     else JP.open(j,{mode:'complete',photos:r.photos});
   }catch(e){ showToast('❌ The photos could not be checked — the JO was NOT completed. '+(e.message||e)); }
   finally{ if(btn){ btn.disabled=false; btn.textContent=old; } }
