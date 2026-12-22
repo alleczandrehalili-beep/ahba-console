@@ -96,8 +96,8 @@
     function paintCounts() {
       var el = $('#tlQaCounts'); if (!el) return; var rows = onTeams(); el.hidden = !(isQa() || rows.length); if (el.hidden) return;
       var n = function (st) { return rows.filter(function (a) { return st.indexOf(T.stage(a)) >= 0; }).length; };
-      el.innerHTML = '<span class="tl-count" style="background:#e3f1fb;color:#0b4a75;border:1px solid #8cc4ea"><b>' + rows.length + '</b>QA loads on teams · ' + esc(S.date) + '</span>' +
-        [['#eaf1ff', '#3473d8', '#cfe0ff', n(['assigned']), 'Not started'], ['#fff4cf', '#9a7b12', '#f0e2a6', n(['en-route', 'on-site', 'in-progress']), 'On the way / inspecting'],
+      el.innerHTML = '<span class="tl-count" style="background:#fce7f4;color:#8f2066;border:1px solid #f0b3d9"><b>' + rows.length + '</b>QA loads on teams · ' + esc(S.date) + '</span>' +
+        [['#fce7f4', '#8f2066', '#f0b3d9', n(['assigned']), 'Not started'], ['#f8c9e6', '#751a52', '#e793c7', n(['en-route', 'on-site', 'in-progress']), 'On the way / inspecting'],
           ['#e7f7ef', '#11825f', '#c4ecd9', n(['done']), 'Done'], ['#fff', '#56655f', '#d4dcd5', S.total, 'Waiting (queue)']]
           .map(function (d) { return '<span class="tl-count" style="background:' + d[0] + ';color:' + d[1] + ';border:1px solid ' + d[2] + '"><b>' + d[3] + '</b>' + d[4] + '</span>'; }).join('');
     }

@@ -310,7 +310,7 @@ html,body{overflow-x:hidden;max-width:100%}
 .qd-mode{display:inline-flex;margin:10px 16px 0;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
 .qd-mode button{border:0;background:#fff;padding:7px 12px;font:800 11px Manrope,sans-serif;color:#56655f;cursor:pointer}
 .qd-mode button.on{background:#102925;color:#fff}
-.qd-mode button b{margin-left:5px;background:#2f8fd0;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px}
+.qd-mode button b{margin-left:5px;background:#a83280;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px}
 .qd-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 16px 0}
 .qd-lab{font:800 9px Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#8a9894}
 .qd-sel,.qd-q{height:32px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 8px;font:600 11px 'DM Sans',sans-serif;color:var(--ink);max-width:210px}
@@ -327,12 +327,14 @@ html,body{overflow-x:hidden;max-width:100%}
 .qd-body b{font:800 10.5px Manrope,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qd-body small{font-size:9px;color:#6b7a75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qd-old{color:#b3372a;font-weight:800}
-.qd-block{position:absolute;height:20px;border-radius:6px;padding:3px 6px;font:600 9px 'DM Sans',sans-serif;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;box-sizing:border-box;background:#e3f1fb;color:#0b4a75;border:1px solid #8cc4ea}
+/* QA loads = magenta family (owner 2026-12-22: color coding para isang sulyap lang kita kung QA o SLI;
+   walang magenta sa JO status palette — status pa rin ang shade: light = not started, deep = working, muted ✓ = done) */
+.qd-block{position:absolute;height:20px;border-radius:6px;padding:3px 6px;font:600 9px 'DM Sans',sans-serif;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;box-sizing:border-box;background:#fce7f4;color:#8f2066;border:1px solid #f0b3d9}
 .qd-block b{font:800 8.5px Manrope,sans-serif;letter-spacing:.04em}
-.qd-block.qd-en-route,.qd-block.qd-on-site,.qd-block.qd-in-progress{background:#fff4cf;color:#7a5f08;border-color:#f0e2a6}
-.qd-block.qd-done{background:#e7f7ef;color:#0b5e44;border-color:#9fe1cb}
+.qd-block.qd-en-route,.qd-block.qd-on-site,.qd-block.qd-in-progress{background:#f8c9e6;color:#751a52;border-color:#e793c7}
+.qd-block.qd-done{background:#f3dfec;color:#6d4862;border-color:#d9b8d2}
 .qd-tip{position:fixed;z-index:9999;display:none;width:324px;max-width:calc(100vw - 16px);background:#fff;border:1px solid #cfd8d3;border-radius:12px;box-shadow:0 12px 34px rgba(16,41,37,.24);overflow:hidden;pointer-events:none;font:500 11px 'DM Sans',sans-serif;color:var(--ink)}
-.qd-tip-h{background:#2f8fd0;color:#fff;padding:8px 12px;font:800 11px Manrope,sans-serif;letter-spacing:.03em}
+.qd-tip-h{background:#a83280;color:#fff;padding:8px 12px;font:800 11px Manrope,sans-serif;letter-spacing:.03em}
 .qd-tip-h.qd-jo{background:#11825f}
 .qd-tip table,.qd-dlg table{width:100%;border-collapse:collapse}
 .qd-tip th,.qd-dlg th{text-align:left;vertical-align:top;white-space:nowrap;padding:4px 8px 4px 12px;color:#6b7a75;font-weight:600;width:1%}
