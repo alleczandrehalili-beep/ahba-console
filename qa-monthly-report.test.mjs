@@ -275,3 +275,15 @@ test('latest QA update: what, when (Manila) and who — inspection, assignment, 
   for (const k of ['BILANG NG JO', 'HULING UPDATE NG QA', 'PETSA NG HULING UPDATE', 'NAG-UPDATE']) assert.ok(k in x, k);
   assert.equal(x['PETSA NG HULING UPDATE'], '2026-12-02 09:00');
 });
+
+test('qa-08: an SLI team answers with the result itself — the category follows team_result, not the checklist', () => {
+  const done = (o) => Object.assign({ status: 'done' }, o);
+  assert.equal(R.categoryOf(done({ team_result: 'NPA_INSPECTED', visit_status: 'VISITED / NPA' }), 0, 0, 0), R.CATEGORY.NPA_INSPECTED);       // no items, yet inspected
+  assert.equal(R.categoryOf(done({ team_result: 'NPA_NOT_INSPECTED', visit_status: 'VISITED / NPA' }), 0, 0, 0), R.CATEGORY.NPA_NOT_INSPECTED);
+  assert.equal(R.categoryOf(done({ team_result: 'STANDARD', visit_status: 'VISITED', assessment: 'GOOD' }), 0, 0, 0), R.CATEGORY.STANDARD);
+  assert.equal(R.categoryOf(done({ team_result: 'SUBSTANDARD', visit_status: 'VISITED', assessment: 'FOR RECTIFY' }), 0, 0, 0), R.CATEGORY.SUBSTANDARD);
+  assert.equal(R.categoryOf(done({ team_result: 'UNLOCATED', visit_status: 'UNLOCATED' }), 0, 0, 0), R.CATEGORY.UNLOCATED);
+  assert.equal(R.categoryOf(done({ team_result: 'NON_EXISTENT', visit_status: 'NOT EXIST' }), 0, 0, 0), R.CATEGORY.NON_EXISTENT);
+  assert.equal(R.categoryOf({ status: 'assigned', team_result: null }, 0, 0, 0), R.CATEGORY.FOR_VISIT);                                       // on a team, not yet answered
+  assert.equal(R.categoryOf(done({ visit_status: 'VISITED / NPA' }), 0, 0, 0), R.CATEGORY.NPA_NOT_INSPECTED);                                // inspector rows: unchanged
+});

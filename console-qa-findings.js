@@ -56,6 +56,16 @@
       }).catch(function (e) { if (S.destroyed) return; $('#cqfTable').innerHTML = '<div class="cqf-empty">' + esc(e.message) + '</div>'; });
     }
     function loadAll() { load(); stats(); }
+    // qa-08: an AHBA team inspected this one — result + remarks + QA photos instead of failed checklist items.
+    function teamBlock(a) {
+      var TD = root.QaTeamDispatch;
+      return '<div class="cqf-notice" style="margin-top:6px"><b>' + esc(TD ? TD.resultLabel(a.team_result) : a.team_result) + '</b> · inspected by an AHBA team' + (a.remarks ? '<div style="margin-top:4px">Remarks: ' + esc(a.remarks) + '</div>' : '') + '</div><div class="cqf-thumbs" data-tph="' + esc(a.id) + '"></div>';
+    }
+    function teamPhoto(a, p) {
+      var box = rootEl.querySelector('[data-tph="' + a.id + '"]'); if (!box) return;
+      var img = document.createElement('img'); img.alt = p.label || ''; img.title = p.label || ''; box.appendChild(img);
+      api.photoUrl(p.path).then(function (u) { img.src = u; img.onclick = function () { window.open(u, '_blank', 'noopener'); }; }).catch(function () {});
+    }
     function open(id) {
       var t = ++S.openSeq;
       modal('<div class="cqf-empty">Loading…</div>');
@@ -68,11 +78,11 @@
           var fails = b.items.filter(function (it) { return it.result === 'fail'; });
           html += '<div class="cqf-sec">' + (i === 0 ? 'QA inspection' : 'QA re-inspection ' + i) + ' · ' + fmtWhen(a.inspected_at) + (a.status !== 'done' ? ' · scheduled ' + esc(a.scheduled_date || '') : '') + (a.assessment ? ' · <b>' + esc(a.assessment) + '</b>' : '') + '</div>';
           if (a.status !== 'done') { html += '<div class="cqf-age">Pending visit.</div>'; return; }
-          html += fails.length ? '<table><thead><tr><th>Failed item</th><th>Remark</th><th>Photos</th></tr></thead><tbody>' + fails.map(function (it) { return '<tr><td><b>' + esc(S.labels[it.item_id] || ('Item ' + it.item_id)) + '</b></td><td>' + esc(it.remark || '') + '</td><td><div class="cqf-thumbs" data-ph="' + esc(a.id) + '-' + it.item_id + '"></div></td></tr>'; }).join('') + '</tbody></table>' : '<div class="cqf-age">No failed items — passed. ✅</div>';
+          if (a.team_result) html += teamBlock(a); else html += fails.length ? '<table><thead><tr><th>Failed item</th><th>Remark</th><th>Photos</th></tr></thead><tbody>' + fails.map(function (it) { return '<tr><td><b>' + esc(S.labels[it.item_id] || ('Item ' + it.item_id)) + '</b></td><td>' + esc(it.remark || '') + '</td><td><div class="cqf-thumbs" data-ph="' + esc(a.id) + '-' + it.item_id + '"></div></td></tr>'; }).join('') + '</tbody></table>' : '<div class="cqf-age">No failed items — passed. ✅</div>';
           if (b.violations.length) html += '<table><thead><tr><th>Code</th><th>Category</th><th>Description</th><th>Severity</th><th>Offense no.</th><th>Penalty</th></tr></thead><tbody>' + b.violations.map(function (v) { return '<tr><td><b>' + esc(v.code) + '</b></td><td>' + esc(v.category || '') + '</td><td>' + esc(v.description || '') + (v.remark ? '<div class="cqf-age">' + esc(v.remark) + '</div>' : '') + '</td><td>' + esc(v.severity || '') + '</td><td>' + esc(v.offense_no || '—') + '</td><td>' + peso(Core.effectivePenalty(v)) + '</td></tr>'; }).join('') + '<tr><td colspan="5"><b>Total</b></td><td><b>' + peso(b.violations.reduce(function (s, v) { return s + Core.effectivePenalty(v); }, 0)) + '</b></td></tr></tbody></table>';
         });
         modal(html); $('#cqf_x').onclick = closeModal;
-        r.audits.forEach(function (b) { b.photos.forEach(function (p) { if (!b.items.some(function (it) { return it.item_id === p.item_id && it.result === 'fail'; })) return; var box = rootEl.querySelector('[data-ph="' + b.audit.id + '-' + p.item_id + '"]'); if (!box) return; var img = document.createElement('img'); img.alt = p.label || ''; box.appendChild(img); api.photoUrl(p.path).then(function (u) { img.src = u; img.onclick = function () { window.open(u, '_blank', 'noopener'); }; }).catch(function () {}); }); });
+        r.audits.forEach(function (b) { b.photos.forEach(function (p) { if (b.audit.team_result) { teamPhoto(b.audit, p); return; } if (!b.items.some(function (it) { return it.item_id === p.item_id && it.result === 'fail'; })) return; var box = rootEl.querySelector('[data-ph="' + b.audit.id + '-' + p.item_id + '"]'); if (!box) return; var img = document.createElement('img'); img.alt = p.label || ''; box.appendChild(img); api.photoUrl(p.path).then(function (u) { img.src = u; img.onclick = function () { window.open(u, '_blank', 'noopener'); }; }).catch(function () {}); }); });
       }).catch(function (e) {
         if (S.destroyed || t !== S.openSeq || !$('#cqfModal')) return;
         modal('<div class="cqf-empty">Could not load: ' + esc(e.message) + '</div><button class="cqf-btn" id="cqf_x">Close</button>');

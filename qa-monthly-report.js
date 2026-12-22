@@ -15,6 +15,8 @@
     NPA_INSPECTED: 'Visited (Inspected) No People Around', NPA_NOT_INSPECTED: 'Visited (Not Inspected) No People Around',
     NOT_DISPATCHED: 'Not Yet Dispatched', FOR_VISIT: 'For Visit (QA Assigned)', UNLOCATED: 'Unlocated', NON_EXISTENT: 'Non Existent'
   };
+  // qa-08: an SLI team submits the result itself (qa.audits.team_result) — there are no checklist items to infer it from.
+  var TEAM_RESULT = { STANDARD: CATEGORY.STANDARD, SUBSTANDARD: CATEGORY.SUBSTANDARD, NPA_INSPECTED: CATEGORY.NPA_INSPECTED, NPA_NOT_INSPECTED: CATEGORY.NPA_NOT_INSPECTED, UNLOCATED: CATEGORY.UNLOCATED, NON_EXISTENT: CATEGORY.NON_EXISTENT };
   var TOUCHED = [CATEGORY.STANDARD, CATEGORY.SUBSTANDARD, CATEGORY.NPA_INSPECTED, CATEGORY.NPA_NOT_INSPECTED];
   var UNTOUCHED = [CATEGORY.NOT_DISPATCHED, CATEGORY.FOR_VISIT, CATEGORY.UNLOCATED, CATEGORY.NON_EXISTENT];
   var ORDER = TOUCHED.concat(UNTOUCHED);
@@ -40,6 +42,7 @@
     if (!a) return CATEGORY.NOT_DISPATCHED;
     if (a.status === 'assigned' || a.status === 'in_progress') return CATEGORY.FOR_VISIT;
     if (a.status !== 'done') return CATEGORY.NOT_DISPATCHED;             // pool / queued
+    var byTeam = TEAM_RESULT[String(a.team_result || '').toUpperCase()]; if (byTeam) return byTeam;
     var v = String(a.visit_status || '').toUpperCase();
     if (v === 'UNLOCATED') return CATEGORY.UNLOCATED;
     if (v === 'NOT EXIST') return CATEGORY.NON_EXISTENT;
@@ -269,5 +272,5 @@
         'REMARKS': r.remarks || '', 'FINDINGS': (r.findings || []).join('; '), 'RECTIFICATION': r.rectification || '', 'SOURCE': SOURCE_TEXT[r.source] || r.source, 'FIELDOPS STATUS': r.fieldopsStatus || '', 'FLAGS': (r.flags || []).join('; ') };
     });
   }
-  return { CATEGORY: CATEGORY, TOUCHED: TOUCHED, UNTOUCHED: UNTOUCHED, ORDER: ORDER, SOURCE_TEXT: SOURCE_TEXT, build: build, filter: filter, exportRows: exportRows, normJo: normJo, normAcct: normAcct, isSlr: isSlr, ymOf: ymOf };
+  return { categoryOf: categoryOf, CATEGORY: CATEGORY, TOUCHED: TOUCHED, UNTOUCHED: UNTOUCHED, ORDER: ORDER, SOURCE_TEXT: SOURCE_TEXT, build: build, filter: filter, exportRows: exportRows, normJo: normJo, normAcct: normAcct, isSlr: isSlr, ymOf: ymOf };
 });
