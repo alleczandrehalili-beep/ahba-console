@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-22.8';
+const APP_VERSION='2026-12-23.1';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -2450,7 +2450,7 @@ function toggleNotif(){
 function buildNotifs(){
   const out=[], now=Date.now();
   try{ jobs.forEach(j=>{ if(j.status==='en-route'&&j.updatedAt){ const mins=(now-new Date(j.updatedAt).getTime())/60000; if(mins>=45) out.push({icon:'truck',tone:'coral',title:'⏱️ Travel over 45 min',text:`${j.team?'<b>'+j.team+'</b> · ':''}${j.subscriber||j.id} (${Math.floor(mins)}m)`,ts:j.updatedAt,pri:0}); } }); }catch(e){}
-  try{ Object.entries(shiftByTeam).forEach(([code,s])=>{ if(!/^AHBA_SLI/i.test(code))return; if(!s.online||teamHasActiveLoad(code))return; let last=s.time_in?new Date(s.time_in).getTime():0; jobs.forEach(j=>{ if(j.team===code&&j.updatedAt){const t=new Date(j.updatedAt).getTime(); if(t>last)last=t;} }); if(last){ const mins=(now-last)/60000; if(mins>=30) out.push({icon:'info',tone:'coral',title:'🚨 Team idle — no load',text:`<b>${code}</b> (${Math.floor(mins)}m idle)`,ts:new Date(last).toISOString(),pri:0}); } }); }catch(e){}
+  try{ Object.entries(shiftByTeam).forEach(([code,s])=>{ if(!/^AHBA_SLI/i.test(code))return; if(!s.online||teamHasActiveLoad(code))return; if(!teamHadLoadToday(code))return; let last=s.time_in?new Date(s.time_in).getTime():0; jobs.forEach(j=>{ if(j.team===code&&j.updatedAt){const t=new Date(j.updatedAt).getTime(); if(t>last)last=t;} }); if(last){ const mins=(now-last)/60000; if(mins>=30) out.push({icon:'info',tone:'coral',title:'🚨 Team idle — no load',text:`<b>${code}</b> (${Math.floor(mins)}m idle)`,ts:new Date(last).toISOString(),pri:0}); } }); }catch(e){}
   const map={completed:['check','','Job completed'],'en-route':['truck','blue','Team en route'],'on-site':['pin','','Arrived on site'],'in-progress':['wrench','blue','Work in progress'],negative:['info','coral','Marked incomplete'],assigned:['truck','blue','Dispatched'],cancelled:['info','coral','Job cancelled'],for_validation:['clipboard','','New order for validation'],pending:['info','','For dispatch'],rejected:['info','coral','Order rejected']};
   jobs.filter(j=>j.updatedAt).slice().sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt)).slice(0,12).forEach(j=>{ const m=map[j.status]||['info','','Updated']; out.push({icon:m[0],tone:m[1],title:m[2],text:`${j.team?'<b>'+j.team+'</b> · ':''}${j.subscriber||j.id}`,ts:j.updatedAt,pri:1}); });
   out.sort((a,b)=>(a.pri-b.pri)||(new Date(b.ts)-new Date(a.ts)));
@@ -6573,6 +6573,10 @@ function playAlertIdle(){ dashTone(1175,0,0.22,0.6,'square'); }
 let alertTravel={}, alertIdle={};
 const ALERT_RE=10*60*1000;   // re-remind every 10 min while still overdue
 function teamHasActiveLoad(code){ return jobs.some(j=>j.team===code && ['assigned','en-route','on-site','in-progress'].includes(j.status)); }
+// Owner 2026-12-23: ang time monitoring ay para LANG sa mga team na may load sa dashboard
+// ngayong araw — may active na load, o may load na ginalaw ngayong araw (hal. natapos kanina).
+// Ang team na hindi dinispatchan ngayong araw ay hindi ina-alerto.
+function teamHadLoadToday(code){ const today=manilaToday(); return jobs.some(j=>j.team===code && (['assigned','en-route','on-site','in-progress'].includes(j.status) || (j.updatedAt && new Date(j.updatedAt).toLocaleDateString('en-CA',{timeZone:TZ})===today))); }
 async function monitorTeams(){
   try{
     if(!window.dashUser) return;
@@ -6589,6 +6593,7 @@ async function monitorTeams(){
     Object.entries(shiftByTeam).forEach(([code,s])=>{
       if(!/^AHBA_SLI/i.test(code)){ delete alertIdle[code]; return; }   // field technician teams only (skip Sales/Security)
       if(!s.online || teamHasActiveLoad(code)){ delete alertIdle[code]; return; }
+      if(!teamHadLoadToday(code)){ delete alertIdle[code]; return; }   // walang load sa dashboard ngayong araw → hindi mino-monitor
       let lastAct = s.time_in ? new Date(s.time_in).getTime() : 0;
       jobs.forEach(j=>{ if(j.team===code && j.updatedAt){ const t=new Date(j.updatedAt).getTime(); if(t>lastAct) lastAct=t; } });
       if(!lastAct) return;
