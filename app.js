@@ -2449,8 +2449,8 @@ function toggleNotif(){
 // then recent job-status events. Times are accurate (relative to now).
 function buildNotifs(){
   const out=[], now=Date.now();
-  try{ jobs.forEach(j=>{ if(j.status==='en-route'&&j.updatedAt){ const mins=(now-new Date(j.updatedAt).getTime())/60000; if(mins>=45) out.push({icon:'truck',tone:'coral',title:'⏱️ Travel over 45 min',text:`${j.team?'<b>'+j.team+'</b> · ':''}${j.subscriber||j.id} (${Math.floor(mins)}m)`,ts:j.updatedAt,pri:0}); } }); }catch(e){}
-  try{ Object.entries(shiftByTeam).forEach(([code,s])=>{ if(!/^AHBA_SLI/i.test(code))return; if(!s.online||teamHasActiveLoad(code))return; if(!teamHadLoadToday(code))return; let last=s.time_in?new Date(s.time_in).getTime():0; jobs.forEach(j=>{ if(j.team===code&&j.updatedAt){const t=new Date(j.updatedAt).getTime(); if(t>last)last=t;} }); if(last){ const mins=(now-last)/60000; if(mins>=30) out.push({icon:'info',tone:'coral',title:'🚨 Team idle — no load',text:`<b>${code}</b> (${Math.floor(mins)}m idle)`,ts:new Date(last).toISOString(),pri:0}); } }); }catch(e){}
+  try{ jobs.forEach(j=>{ if(j.status==='en-route'&&j.updatedAt){ const mins=(now-new Date(j.updatedAt).getTime())/60000; if(mins>=45) out.push({icon:'truck',tone:'coral',title:'⏱️ Travel over 45 min',text:`${j.team?'<b>'+j.team+'</b> · ':''}${j.subscriber||j.id} — on the road for ${Math.floor(mins)} min`,ts:j.updatedAt,pri:0}); } }); }catch(e){}
+  try{ Object.entries(shiftByTeam).forEach(([code,s])=>{ if(!/^AHBA_SLI/i.test(code))return; if(!s.online||teamHasActiveLoad(code))return; if(!teamHadLoadToday(code))return; let last=s.time_in?new Date(s.time_in).getTime():0; jobs.forEach(j=>{ if(j.team===code&&j.updatedAt){const t=new Date(j.updatedAt).getTime(); if(t>last)last=t;} }); if(last){ const mins=(now-last)/60000; if(mins>=30) out.push({icon:'info',tone:'coral',title:'🚨 Idle team — needs a new load',text:`<b>${code}</b> has been idle for ${Math.floor(mins)} min since its last load today`,ts:new Date(last).toISOString(),pri:0}); } }); }catch(e){}
   const map={completed:['check','','Job completed'],'en-route':['truck','blue','Team en route'],'on-site':['pin','','Arrived on site'],'in-progress':['wrench','blue','Work in progress'],negative:['info','coral','Marked incomplete'],assigned:['truck','blue','Dispatched'],cancelled:['info','coral','Job cancelled'],for_validation:['clipboard','','New order for validation'],pending:['info','','For dispatch'],rejected:['info','coral','Order rejected']};
   jobs.filter(j=>j.updatedAt).slice().sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt)).slice(0,12).forEach(j=>{ const m=map[j.status]||['info','','Updated']; out.push({icon:m[0],tone:m[1],title:m[2],text:`${j.team?'<b>'+j.team+'</b> · ':''}${j.subscriber||j.id}`,ts:j.updatedAt,pri:1}); });
   out.sort((a,b)=>(a.pri-b.pri)||(new Date(b.ts)-new Date(a.ts)));
@@ -6586,7 +6586,7 @@ async function monitorTeams(){
     jobs.forEach(j=>{
       if(j.status!=='en-route'||!j.updatedAt){ if(j&&j.id) delete alertTravel[j.id]; return; }
       const mins=(now-new Date(j.updatedAt).getTime())/60000;
-      if(mins>=45){ if(now-(alertTravel[j.id]||0)>ALERT_RE){ alertTravel[j.id]=now; travelMsgs.push((j.team||'Team')+' · '+(j.subscriber||j.id)+' — '+Math.floor(mins)+'m'); } }
+      if(mins>=45){ if(now-(alertTravel[j.id]||0)>ALERT_RE){ alertTravel[j.id]=now; travelMsgs.push((j.team||'Team')+' · '+(j.subscriber||j.id)+' — on the road for '+Math.floor(mins)+' min'); } }
       else delete alertTravel[j.id];
     });
     // 2) An online team idle 30+ min with no current load
@@ -6598,11 +6598,11 @@ async function monitorTeams(){
       jobs.forEach(j=>{ if(j.team===code && j.updatedAt){ const t=new Date(j.updatedAt).getTime(); if(t>lastAct) lastAct=t; } });
       if(!lastAct) return;
       const mins=(now-lastAct)/60000;
-      if(mins>=30){ if(now-(alertIdle[code]||0)>ALERT_RE){ alertIdle[code]=now; idleMsgs.push(code+' — '+Math.floor(mins)+'m'); } }
+      if(mins>=30){ if(now-(alertIdle[code]||0)>ALERT_RE){ alertIdle[code]=now; idleMsgs.push(code+' — idle '+Math.floor(mins)+' min since its last load'); } }
       else delete alertIdle[code];
     });
-    if(travelMsgs.length){ playAlertTravel(); showToast('⏱️ Travel over 45 min: '+travelMsgs.join(' · ')); try{ if('Notification'in window&&Notification.permission==='granted') new Notification('⏱️ Team travel over 45 min',{body:travelMsgs.join('\n'),icon:'favicon.png'}); }catch(e){} }
-    if(idleMsgs.length){ playAlertIdle(); showToast('🚨 Idle 30 min (no load): '+idleMsgs.join(' · ')); try{ if('Notification'in window&&Notification.permission==='granted') new Notification('🚨 Team idle 30 min — no load',{body:idleMsgs.join('\n'),icon:'favicon.png'}); }catch(e){} }
+    if(travelMsgs.length){ playAlertTravel(); showToast('⏱️ Still traveling after 45 min: '+travelMsgs.join(' · ')); try{ if('Notification'in window&&Notification.permission==='granted') new Notification('⏱️ Still traveling after 45 min',{body:travelMsgs.join('\n'),icon:'favicon.png'}); }catch(e){} }
+    if(idleMsgs.length){ playAlertIdle(); showToast('🚨 Idle team — had a load today but none right now: '+idleMsgs.join(' · ')); try{ if('Notification'in window&&Notification.permission==='granted') new Notification('🚨 Idle team — needs a new load',{body:idleMsgs.join('\n'),icon:'favicon.png'}); }catch(e){} }
   }catch(e){}
 }
 function dcTotalUnread(){ return Object.values(cwUnread).reduce((a,b)=>a+(b||0),0); }
