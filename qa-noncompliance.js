@@ -117,6 +117,26 @@
     });
   }
 
+  // "Why returned" quick view (owner 2026-12-28: "quickview kung bakit rejected ang JO — kung ano ang mali at mga kulang na photo").
+  // job: a row of public.jobs · labels: the labels of its photos, or null when the photo list is not loaded. null = QA never returned it.
+  // English on purpose (owner 2026-12-22: QA Validation labels are English).
+  var WHY_TITLE = { open: 'NON COMPLIANCE', resubmitted: 'RE-SUBMITTED', compliance: 'WAS RETURNED' };
+  function whyOf(job, labels, opts) {
+    opts = opts || {};
+    if (!stateOf(job)) return null;
+    var photos = {}; if (labels) photos[job.id] = labels;
+    var r = build({ jobs: [job], photos: photos, orgs: opts.orgs || {}, now: opts.now }).rows[0];
+    var status = r.state === 'open' ? 'Non Compliance — with the team, ' + (r.days ? 'open for ' + r.days + ' day' + (r.days === 1 ? '' : 's') : 'returned today')
+      : r.state === 'resubmitted' ? 'Re-submitted — waiting for QA validation' : 'Compliance — validated after the return';
+    var rows = [['Status', status], ['What is wrong', r.remarks || '—'], ['Returned by', r.by || '—'], ['Returned on', when(r.returnedAt) || '—']];
+    if (r.resubmittedAt) rows.push(['Re-submitted on', when(r.resubmittedAt)]);
+    if (r.compliedAt) rows.push(['Validated on', when(r.compliedAt)]);
+    if (r.missing) rows.push(['Required photos', r.uploaded + ' of ' + r.required + ' attached']);
+    var note = r.missing == null ? 'The photo list could not be loaded.'
+      : (r.missing.length ? '' : 'All ' + r.required + ' required photos are attached — what must be replaced is in the QA remark.');
+    return { id: r.id, state: r.state, title: WHY_TITLE[r.state] + ' · ' + r.id, rows: rows, missing: r.missing, note: note };
+  }
+
   // ---- Excel (same sheet description as QaValidationReport.toSheets → QaValidationReport.toWorkbook) ----
   var HEAD = ['#', 'CONTRACTOR', 'WO NO.', 'ACCT NO', 'NAME', 'TEAM', 'DATE COMPLETED', 'DATE RETURNED (NON COMPLIANCE)', 'DAYS OPEN', 'ANO ANG KULANG (QA REMARKS)', 'RETURNED BY',
     'PHOTOS UPLOADED', 'REQUIRED', 'WALANG PHOTO', 'DATE RE-SUBMITTED', 'DATE OF COMPLIANCE', 'STATUS'];
@@ -152,5 +172,5 @@
   function fileName(day) { return 'AHBA_QA_Non_Compliance_' + (day || '') + '.xlsx'; }
 
   return { COLUMNS: COLUMNS, STATES: STATES, LABEL: LABEL, AGED_DAYS: AGED_DAYS, HEAD: HEAD, TYPE_LABEL: TYPE_LABEL, typeOf: typeOf, typeOk: typeOk, stateOf: stateOf, daysSince: daysSince, when: when, build: build, contractorOf: contractorOf, contractorKey: contractorKey, contractorsOf: contractorsOf,
-    summarize: summarize, filter: filter, toSheets: toSheets, query: query, openCountQuery: openCountQuery, fileName: fileName };
+    summarize: summarize, filter: filter, whyOf: whyOf, toSheets: toSheets, query: query, openCountQuery: openCountQuery, fileName: fileName };
 });

@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-23.1';
+const APP_VERSION='2026-12-28.1';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -3454,23 +3454,107 @@ async function openQaPhotoHistory(job,photo){
 // Returned to team (remarks · by · when; no Validate while the team works on it), Validated. A re-completed return shows a re-submitted note.
 function completedValidationCell(j,canEdit){
   const st=(typeof QaSubscriberInfo!=='undefined')?QaSubscriberInfo.returnState(j):'none';
-  if(j.validated) return `<span class="vbadge yes">Validated</span><div style="font-size:8px;color:#8a9894;margin-top:2px">${j.validated_by?('by '+esc(j.validated_by)):''}${j.validated_at?((j.validated_by?' · ':'')+fmtWhen(j.validated_at)):''}</div>${canEdit?` <button class="assign-btn" data-unvalidate="${esc(j.id)}" style="margin-top:4px;background:#fff;color:#8a6100;border-color:#ecd9a6" title="Napindot nang hindi sinasadya? Ibalik ang JO sa Pending (kailangan ng dahilan; nakatala sa history ng JO)">↶ Undo validation</button>`:''}`;
-  if(st==='returned') return `<span class="vbadge ret">Returned to team</span><div style="font-size:8px;color:#c2503a;margin-top:2px">${esc(j.qa_return_remarks||'')}</div><div style="font-size:8px;color:#8a9894">${j.qa_returned_by?('by '+esc(j.qa_returned_by)):''}${j.qa_returned_at?((j.qa_returned_by?' · ':'')+fmtWhen(j.qa_returned_at)):''}</div>`;
-  return `<span class="vbadge no">Pending</span>${st==='resubmitted'?`<div style="font-size:8px;color:#1d4f8a;margin-top:2px">re-submitted ${fmtWhen(j.qa_return_resolved_at)}</div>`:''}${canEdit?` <button class="assign-btn" data-validate="${j.id}" title="Mark this JO compliant (QA validate)">Compliance</button> <button class="assign-btn" data-return="${j.id}" style="background:#fde8e4;color:#c2503a" title="Non-compliant — return this JO to the team (backjob: missing details / photos)">↩ Non Compliance</button>`:''}`;
+  // ⓘ quick view of why QA returned the JO (owner 2026-12-28) — hover or click; own class so a view-only account can use it too
+  const why=(label,soft)=>j.qa_returned_at?`<button type="button" class="wr-link${soft?' soft':''}" data-whyret="${esc(j.id)}">ⓘ ${label}</button>`:'';
+  if(j.validated) return `<span class="vbadge yes">Validated</span><div style="font-size:8px;color:#8a9894;margin-top:2px">${j.validated_by?('by '+esc(j.validated_by)):''}${j.validated_at?((j.validated_by?' · ':'')+fmtWhen(j.validated_at)):''}</div>${why('Was returned — why',true)}${canEdit?` <button class="assign-btn" data-unvalidate="${esc(j.id)}" style="margin-top:4px;background:#fff;color:#8a6100;border-color:#ecd9a6" title="Napindot nang hindi sinasadya? Ibalik ang JO sa Pending (kailangan ng dahilan; nakatala sa history ng JO)">↶ Undo validation</button>`:''}`;
+  if(st==='returned') return `<span class="vbadge ret" data-whyret="${esc(j.id)}" style="cursor:help">Returned to team</span><div style="font-size:8px;color:#c2503a;margin-top:2px">${esc(j.qa_return_remarks||'')}</div><div style="font-size:8px;color:#8a9894">${j.qa_returned_by?('by '+esc(j.qa_returned_by)):''}${j.qa_returned_at?((j.qa_returned_by?' · ':'')+fmtWhen(j.qa_returned_at)):''}</div>${why('Why returned · missing photos')}`;
+  return `<span class="vbadge no">Pending</span>${st==='resubmitted'?`<div style="font-size:8px;color:#1d4f8a;margin-top:2px">re-submitted ${fmtWhen(j.qa_return_resolved_at)}</div>${why('Why it was returned',true)}`:''}${canEdit?` <button class="assign-btn" data-validate="${j.id}" title="Mark this JO compliant (QA validate)">Compliance</button> <button class="assign-btn" data-return="${j.id}" style="background:#fde8e4;color:#c2503a" title="Non-compliant — return this JO to the team (backjob: missing details / photos)">↩ Non Compliance</button>`:''}`;
+}
+// "Uploaded" mark of the Daily log (owner 2026-12-28): a checkbox the QA Validator ticks once the JO has been uploaded to the client's
+// system — a marker only, the console uploads nothing. Only on a Validated JO; rules and the write live in qa-upload-mark.js.
+function upMarkOk(){ return typeof QaUploadMark!=='undefined'; }
+function upMarkCan(){ return upMarkOk()&&QaUploadMark.canMark(window.dashUser,dashCanEdit('completed')); }
+function completedUploadCell(j,canMark){
+  if(!QaUploadMark.canShow(j)) return `<td><span class="qum-na" title="Available once the JO is Validated">—</span></td>`;
+  const on=QaUploadMark.isOn(j);
+  return `<td><label class="qum${on?' on':''}${canMark?'':' ro'}" title="${canMark?(on?'Untick if this JO is not uploaded yet':'Tick once this JO has been uploaded'):'Only a QA Validator can change this mark'}"><input type="checkbox" data-upmark="${esc(j.id)}"${on?' checked':''}${canMark?'':' disabled'}><span>${on?'Uploaded':'Not yet uploaded'}</span></label>${on?`<div class="qum-by">${j.qa_uploaded_by?'by '+esc(j.qa_uploaded_by)+' · ':''}${fmtWhen(j.qa_uploaded_at)}</div>`:''}</td>`;
+}
+const _upMarkBusy=new Set();
+async function setUploadMark(jobId,on,box){
+  const U=QaUploadMark, j=compJobs.find(x=>x.id===jobId), back=()=>{ if(box) box.checked=!on; };
+  if(!upMarkCan()){ back(); showToast('Only a QA Validator can change the Uploaded mark'); return; }
+  if(!j||!U.canShow(j)){ back(); showToast('Only a Validated JO can be marked as uploaded'); return; }
+  if(_upMarkBusy.has(jobId)){ back(); return; }
+  const who=(window.dashUser&&(window.dashUser.display_name||window.dashUser.username))||'Console';
+  const H={apikey:SUPA_KEY,Authorization:'Bearer '+dashTok(),'Content-Type':'application/json'}, id=encodeURIComponent(jobId);
+  const fail=async(r)=>{ let t=''; try{ t=(await r.text()).slice(0,140); }catch(_){} return new Error('HTTP '+r.status+(t?' · '+t:'')); };
+  _upMarkBusy.add(jobId); if(box) box.disabled=true;
+  try{
+    await ensureFreshTok(); H.Authorization='Bearer '+dashTok();
+    const fr=await fetch(`${SUPA_URL}/rest/v1/jobs?select=id,validated,qa_uploaded_at,qa_uploaded_by,history&id=eq.${id}&limit=1`,{headers:H});
+    if(!fr.ok) throw await fail(fr);
+    const cur=(await fr.json())[0];
+    if(!cur) throw new Error('JO could not be loaded');
+    if(!cur.validated){ showToast(`${jobId} is no longer Validated — list reloaded`); renderCompleted(); return; }
+    if(!!cur.qa_uploaded_at===on){   // someone else already did the same
+      Object.assign(j,{qa_uploaded_at:cur.qa_uploaded_at,qa_uploaded_by:cur.qa_uploaded_by}); paintCompleted();
+      showToast(on?`${jobId} was already marked as uploaded${cur.qa_uploaded_by?' by '+cur.qa_uploaded_by:''}`:`${jobId} — the Uploaded mark was already removed`); return;
+    }
+    const c=U.change(jobId,on,who,new Date().toISOString(),cur.qa_uploaded_by), body={...c.body,history:appendHistory(cur.history,c.history)};
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?${c.filter}&select=id,qa_uploaded_at`,{method:'PATCH',headers:{...H,Prefer:'return=representation'},body:JSON.stringify(body)});
+    if(!r.ok) throw await fail(r);
+    const rows=await r.json();
+    if(!Array.isArray(rows)||rows.length!==1) throw new Error('the JO was not changed (0 rows) — reload and check it');
+    Object.assign(j,body); const live=findJob(jobId); if(live) Object.assign(live,{history:body.history});
+    showToast(on?`${jobId} marked as UPLOADED (by ${who})`:`${jobId} — Uploaded mark removed`);
+    paintCompleted();
+  }catch(e){ back(); if(box) box.disabled=false; showToast('❌ The Uploaded mark did not save — '+(e.message||e)); }
+  finally{ _upMarkBusy.delete(jobId); }
+}
+// ⓘ "Why returned" quick view (owner 2026-12-28: "quickview kung bakit rejected ang JO — kung ano ang mali at mga kulang na photo").
+// Hover = pop-up beside the row, click = the same card pinned in a dialog (with View photos). Reads only what the page already loaded.
+const whyTip={el:null,t:null,wired:false};
+function whyDetails(jobId){
+  const j=compJobs.find(x=>x.id===jobId); if(!j||typeof QaNonCompliance==='undefined') return null;
+  const ph=compPhotos[jobId];
+  return QaNonCompliance.whyOf(j,Array.isArray(ph)?ph.map(p=>p.label):null,{orgs:orgById,now:Date.now()});
+}
+function whyHtml(w){
+  return `<div class="wr-h wr-${w.state}">${esc(w.title)}</div><table>${w.rows.map(r=>`<tr><th>${esc(r[0])}</th><td${r[0]==='What is wrong'?' class="wr-bad"':''}>${esc(r[1])}</td></tr>`).join('')}</table>`
+    +(w.missing&&w.missing.length?`<div class="wr-miss"><b>Missing photos (${w.missing.length})</b>${w.missing.map(l=>`<span class="wr-chip">${esc(l)}</span>`).join('')}</div>`:'')
+    +(w.note?`<div class="wr-note">${esc(w.note)}</div>`:'');
+}
+function whyHide(){ clearTimeout(whyTip.t); if(whyTip.el) whyTip.el.style.display='none'; }
+function whyShow(el){
+  const w=whyDetails(el.dataset.whyret); if(!w) return;
+  if(!whyTip.el){ whyTip.el=document.createElement('div'); whyTip.el.className='wr-tip'; document.body.appendChild(whyTip.el); }
+  const t=whyTip.el; t.innerHTML=whyHtml(w); t.style.display='block';
+  const r=el.getBoundingClientRect(), tw=t.offsetWidth, th=t.offsetHeight, vw=window.innerWidth, vh=window.innerHeight;
+  let left=Math.max(8,r.left-tw-10), top=Math.max(8,Math.min(vh-th-8,r.top-20));   // left of the Validation column, so the row stays readable
+  if(r.left-tw-10<8){ left=Math.max(8,Math.min(vw-tw-8,r.left)); top=r.bottom+8; if(top+th>vh-8) top=Math.max(8,r.top-th-8); }
+  t.style.left=left+'px'; t.style.top=top+'px';
+}
+function whyPin(jobId){
+  const w=whyDetails(jobId); if(!w) return; whyHide();
+  const dlg=document.createElement('dialog'); dlg.className='wr-dlg';
+  dlg.innerHTML=whyHtml(w)+'<div class="wr-foot"><button type="button" class="wr-btn" data-wrphotos>View photos</button><button type="button" class="wr-btn go" data-wrclose>Close</button></div>';
+  document.body.appendChild(dlg);
+  dlg.querySelector('[data-wrclose]').onclick=()=>dlg.close();
+  dlg.querySelector('[data-wrphotos]').onclick=()=>{ dlg.close(); openGallery(jobId); };
+  dlg.onclose=()=>dlg.remove(); dlg.showModal();
+}
+function whyInit(){
+  if(whyTip.wired) return; whyTip.wired=true;
+  const hit=e=>e.target&&e.target.closest?e.target.closest('#completedBody [data-whyret]'):null;
+  document.addEventListener('mouseover',e=>{ const el=hit(e); if(!el) return; clearTimeout(whyTip.t); whyTip.t=setTimeout(()=>{ if(document.body.contains(el)) whyShow(el); },180); });
+  document.addEventListener('mouseout',e=>{ const el=hit(e); if(el&&!(e.relatedTarget&&el.contains(e.relatedTarget))) whyHide(); });
+  document.addEventListener('scroll',whyHide,true);
+  document.addEventListener('click',e=>{ const el=hit(e); if(el){ e.preventDefault(); whyPin(el.dataset.whyret); } });
 }
 async function renderCompleted(){
   ncInit(); if(ncView.on){ loadNonCompliance(); return; }   // Non Compliance view (all dates) takes the page; the day list loads when its tab is opened
   refreshNcBadge();
   const dEl=$('#compDate'); if(dEl&&!dEl.value){dEl.value=manilaToday();dEl.onchange=renderCompleted;}
   const sEl=$('#compSearch'); if(sEl&&!sEl._wired){sEl._wired=true;sEl.oninput=paintCompleted;}   // search filters the loaded day as you type
+  whyInit();
   const _cb=$('#clearBtn'); if(_cb) _cb.style.display=dashCanEdit('completed')?'':'none';   // Clear photos = GC-only
   const date=dEl?dEl.value:manilaToday();
   const body=$('#completedBody'); if(!body)return;
-  body.innerHTML=`<tr><td colspan="7" class="empty-cell">Loading…</td></tr>`;
+  body.innerHTML=`<tr><td colspan="8" class="empty-cell">Loading…</td></tr>`;
   if(!Object.keys(orgById||{}).length){ try{ await loadOrgMap(); }catch(_){} }   // contractor names for the Contractor select
   compJobs=await fetchCompleted(date);
   compPhotos={};
-  try{ compPhotos=await fetchPhotosFor(compJobs.map(j=>j.id)); }catch(e){ body.innerHTML='<tr><td colspan="7" class="empty-cell">Photos could not be loaded — retry this day.</td></tr>'; showToast('❌ '+e.message); return; }
+  try{ compPhotos=await fetchPhotosFor(compJobs.map(j=>j.id)); }catch(e){ body.innerHTML='<tr><td colspan="8" class="empty-cell">Photos could not be loaded — retry this day.</td></tr>'; showToast('❌ '+e.message); return; }
   paintCompOrgs();
   paintCompStats();
   paintCompleted();
@@ -3516,13 +3600,17 @@ function paintCompleted(){
   const typed=compJobs.filter(compTypeOk), tLabel=(typeof QaNonCompliance!=='undefined'&&compType())?QaNonCompliance.TYPE_LABEL[compType()]:'';
   const ofOrg=typed.filter(compOrgOk), rows=ofOrg.filter(j=>completedMatches(j,q));
   const cnt=$('#compSearchCount'); if(cnt) cnt.textContent=(q.trim()||compOrg())?`${rows.length} of ${typed.length}`:(tLabel&&typed.length!==compJobs.length?`${typed.length} ${tLabel} · ${compJobs.length-typed.length} more in other JO types`:'');
-  if(!compJobs.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No completed jobs for this day.</td></tr>`;return}
-  if(!typed.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">No ${esc(tLabel)} JOs on this day — ${compJobs.length} under another JO type (change “JO Type”).</td></tr>`;return}
-  if(!rows.length){body.innerHTML=`<tr><td colspan="7" class="empty-cell">${q.trim()?`No match for “${esc(q.trim())}” on this day${compOrg()?' for this contractor':''}.`:'No JOs for this contractor on this day.'}</td></tr>`;return}
+  // "Uploaded" column: only once the database has the column (qa-10) — before that the table is exactly as it was
+  const upCol=upMarkOk()&&compJobs.some(QaUploadMark.supported), upCan=upCol&&upMarkCan();
+  const upTh=$('#compUpTh'); if(upTh) upTh.style.display=upCol?'':'none';
+  if(!compJobs.length){body.innerHTML=`<tr><td colspan="8" class="empty-cell">No completed jobs for this day.</td></tr>`;return}
+  if(!typed.length){body.innerHTML=`<tr><td colspan="8" class="empty-cell">No ${esc(tLabel)} JOs on this day — ${compJobs.length} under another JO type (change “JO Type”).</td></tr>`;return}
+  if(!rows.length){body.innerHTML=`<tr><td colspan="8" class="empty-cell">${q.trim()?`No match for “${esc(q.trim())}” on this day${compOrg()?' for this contractor':''}.`:'No JOs for this contractor on this day.'}</td></tr>`;return}
   body.innerHTML=rows.map(j=>{
     const n=(compPhotos[j.id]||[]).length;
-    return `<tr><td><strong>${j.id}</strong></td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td></tr>`;
+    return `<tr><td><strong>${j.id}</strong></td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td>${upCol?completedUploadCell(j,upCan):''}</tr>`;
   }).join('');
+  $$('#completedBody [data-upmark]').forEach(b=>b.onchange=()=>setUploadMark(b.dataset.upmark,b.checked,b));
   $$('#completedBody [data-gallery]').forEach(b=>b.onclick=()=>openGallery(b.dataset.gallery));
   $$('#completedBody [data-validate]').forEach(b=>b.onclick=()=>validateJob(b.dataset.validate));
   $$('#completedBody [data-unvalidate]').forEach(b=>b.onclick=()=>undoQaValidation(b.dataset.unvalidate,b));
@@ -3745,13 +3833,14 @@ async function undoQaValidation(jobId,btn){
     if(!cur) throw new Error('JO could not be loaded');
     if(!cur.validated){ showToast(`${jobId} is already not validated — list reloaded`); renderCompleted(); return; }
     const now=new Date().toISOString();
-    const history=appendHistory(cur.history,`↶ QA validation undone by ${who} (was validated by ${cur.validated_by||'—'}) — ${reason}`);
+    const unmark=upMarkOk()?QaUploadMark.clearOnUndo(j):{};   // a JO that is no longer validated cannot stay marked as uploaded
+    const history=appendHistory(cur.history,`↶ QA validation undone by ${who} (was validated by ${cur.validated_by||'—'})${Object.keys(unmark).length?' · Uploaded mark removed':''} — ${reason}`);
     // validated=is.true in the filter: if someone else already undid it, 0 rows change and nothing is overwritten
-    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?id=eq.${id}&validated=is.true&select=id,validated`,{method:'PATCH',headers:{...H,Prefer:'return=representation'},body:JSON.stringify({validated:false,validated_at:null,validated_by:null,history,updated_at:now})});
+    const r=await fetch(`${SUPA_URL}/rest/v1/jobs?id=eq.${id}&validated=is.true&select=id,validated`,{method:'PATCH',headers:{...H,Prefer:'return=representation'},body:JSON.stringify({validated:false,validated_at:null,validated_by:null,...unmark,history,updated_at:now})});
     if(!r.ok){ let t=''; try{ t=(await r.text()).slice(0,140); }catch(_){} throw new Error('HTTP '+r.status+(t?' · '+t:'')); }
     const rows=await r.json();
     if(!Array.isArray(rows)||rows.length!==1||rows[0].validated!==false) throw new Error('the JO was not changed (0 rows) — reload and check its status');
-    const upd={validated:false,validated_at:null,validated_by:null,history,updated_at:now};
+    const upd={validated:false,validated_at:null,validated_by:null,...unmark,history,updated_at:now};
     Object.assign(j,upd); const live=findJob(jobId); if(live) Object.assign(live,upd,{updatedAt:now});
     showToast(`${jobId} — validation undone, back to Pending`);
     renderCompleted();
