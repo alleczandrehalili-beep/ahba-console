@@ -7,7 +7,8 @@
 --        a. a JO that is not Validated can never carry the mark (Undo validation takes it off, by any road);
 --        b. only an AHBA console account may tick / untick it (public.is_gc_console() — QA Validators, AHBA_ADMIN01, superadmin).
 --           A subcontractor console account and a technician's phone cannot change it; they only see it.
--- Safe to run more than once. Paste the whole file and Run once; the last statement is the check.
+--   3. BULK MARK of the Validated JOs of Dec 1–23 (see the step below).
+-- Paste the whole file and Run once; the last statement is the check.
 
 alter table public.jobs add column if not exists qa_uploaded_at timestamptz;
 alter table public.jobs add column if not exists qa_uploaded_by text;
@@ -63,13 +64,29 @@ begin
   end;
 end $$;
 
+-- BULK MARK — owner 2026-12-28: "lahat ng validated sa JO simula dec 1 - 23 mark as uploaded na". He chose the narrower set:
+-- a Validated JO that was COMPLETED and VALIDATED within Dec 1–23 (Manila time) — 510 JOs when this was written. A JO of those days
+-- that was validated on Dec 24 or later (64 then) is left "Not yet uploaded" for the validator to tick. Nothing else is touched:
+-- status, dates and updated_at stay as they are; one line is added to the JO history. Run once (a second Run only marks what is still unmarked).
+update public.jobs
+   set qa_uploaded_at = now(),
+       qa_uploaded_by = 'BULK MARK (Dec 1–23)',
+       history = btrim(coalesce(history, '') || E'\n[' || to_char(now() at time zone 'Asia/Manila', 'FMMon FMDD, FMHH12:MI AM')
+                 || '] 📤 Marked as UPLOADED — bulk mark of the Validated JOs of Dec 1–23 (owner, 2026-12-28)', E' \n\r\t')
+ where deleted_at is null and validated is true and qa_uploaded_at is null
+   and completed_at >= '2026-12-01 00:00:00+08' and completed_at < '2026-12-24 00:00:00+08'
+   and validated_at >= '2026-12-01 00:00:00+08' and validated_at < '2026-12-24 00:00:00+08';
+
 notify pgrst, 'reload schema';
 
--- CHECK (expected: columns = 2, rule = 'OK', rehearsal = 'PASSED — 2 checks, test writes undone', marked_now = 0 on the first run)
+-- CHECK (expected: columns = 2, rule = 'OK', rehearsal = 'PASSED — 2 checks, test writes undone', bulk_marked = about 510,
+--        marked_outside_dec_1_23 = 0, validated_not_marked = the Validated JOs that are still to be ticked by hand)
 select (select count(*) from information_schema.columns
          where table_schema = 'public' and table_name = 'jobs' and column_name in ('qa_uploaded_at', 'qa_uploaded_by')) as columns,
        case when exists (select 1 from pg_trigger where tgrelid = 'public.jobs'::regclass and tgname = 'trg_jobs_guard_upload_mark' and not tgisinternal)
             then 'OK' else 'MISSING' end as rule,
        current_setting('qa10.rehearsal', true) as rehearsal,
-       (select count(*) from public.jobs where qa_uploaded_at is not null) as marked_now,
-       (select count(*) from public.jobs where deleted_at is null and validated is true) as validated_jos;
+       (select count(*) from public.jobs where qa_uploaded_by = 'BULK MARK (Dec 1–23)') as bulk_marked,
+       (select count(*) from public.jobs where qa_uploaded_at is not null
+           and not (completed_at >= '2026-12-01 00:00:00+08' and completed_at < '2026-12-24 00:00:00+08')) as marked_outside_dec_1_23,
+       (select count(*) from public.jobs where deleted_at is null and validated is true and qa_uploaded_at is null) as validated_not_marked;
