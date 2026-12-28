@@ -97,16 +97,16 @@ test('toSheets: SUMMARY first, one sheet per contractor, the summary numbers agr
   const sheets = R.toSheets(R.build({ jobs, photos, orgs: ORGS, from: '2026-12-15', to: '2026-12-20' }));
   assert.deepEqual(sheets.map(s => s.name), ['SUMMARY', 'GC (AHBA)', 'GC (AHBA) - SLR', 'AA SUB X Y - TRANSFER IPTV', 'ZZ SUBCON']);
   const [sum, gc, slr] = sheets;
-  // contractor sheet: header row 6, first JO on row 7, 26 checklist columns from G
-  assert.equal(cell(gc, 5, 1).v, 'ACCT NO'); assert.equal(cell(gc, 4, 6).v, 'PHOTO ATTACHMENT CHECKLIST');
-  assert.match(cell(gc, 5, 6).v, /^01  SAR/); assert.match(cell(gc, 5, 31).v, /^26  PHOTO OF TECHNICIAN/);
-  assert.equal(cell(gc, 5, 35).v, 'STATUS');
-  assert.deepEqual([cell(gc, 6, 4).v, cell(gc, 6, 32).v, cell(gc, 6, 34).v, cell(gc, 6, 35).v], ['ZZ-1', 26, 0, 'COMPLIANCE']);
-  assert.deepEqual([cell(gc, 7, 9).v, cell(gc, 7, 9).s, cell(gc, 7, 34).v, cell(gc, 7, 34).s], [R.NO, 'no', 1, 'bad']);
-  assert.equal(typeof cell(gc, 6, 1).v, 'string', 'the account number stays text');
-  assert.deepEqual(gc.autofilter, { r1: 5, c1: 0, r2: 8, c2: 38 });
-  assert.equal(gc.cols.length, 39);
-  assert.deepEqual([36, 37, 38].map(c => cell(gc, 5, c).v), ['DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS']);
+  // contractor sheet: header row 6, first JO on row 7, 15 JO info columns, then the 26 checklist columns from P
+  assert.equal(cell(gc, 5, 2).v, 'ACCT NO'); assert.equal(cell(gc, 4, 15).v, 'PHOTO ATTACHMENT CHECKLIST');
+  assert.match(cell(gc, 5, 15).v, /^01  SAR/); assert.match(cell(gc, 5, 40).v, /^26  PHOTO OF TECHNICIAN/);
+  assert.equal(cell(gc, 5, 44).v, 'STATUS'); assert.equal(cell(gc, 5, 45).v, 'QA UPLOAD STATUS');
+  assert.deepEqual([cell(gc, 6, 13).v, cell(gc, 6, 41).v, cell(gc, 6, 43).v, cell(gc, 6, 44).v], ['ZZ-1', 26, 0, 'COMPLIANCE']);
+  assert.deepEqual([cell(gc, 7, 18).v, cell(gc, 7, 18).s, cell(gc, 7, 43).v, cell(gc, 7, 43).s], [R.NO, 'no', 1, 'bad']);
+  assert.equal(typeof cell(gc, 6, 2).v, 'string', 'the account number stays text');
+  assert.deepEqual(gc.autofilter, { r1: 5, c1: 0, r2: 8, c2: 48 });
+  assert.equal(gc.cols.length, 49);
+  assert.deepEqual([46, 47, 48].map(c => cell(gc, 5, c).v), ['DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS']);
   // summary: GC = 3 JO, 1 complete, 2 with missing; subcon = 1 JO complete
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(c => cell(sum, 5, c).v), ['GC (AHBA)', 3, 1, 2, 1 / 3, 1, 1, 1]);
   assert.deepEqual([1, 2, 3, 4].map(c => cell(sum, 6, c).v), ['ZZ SUBCON', 1, 1, 0]);
@@ -116,7 +116,7 @@ test('toSheets: SUMMARY first, one sheet per contractor, the summary numbers agr
   assert.deepEqual([cell(sum, head, 2).v, cell(sum, head, 3).v, cell(sum, head, 4).v], ['GC (AHBA)', 'ZZ SUBCON', 'LAHAT']);
   assert.deepEqual([cell(sum, head + 4, 1).v, cell(sum, head + 4, 2).v, cell(sum, head + 4, 3).v, cell(sum, head + 4, 4).v], ['NAP STENCIL', 2, 0, 2]);
   assert.deepEqual([cell(sum, head + 5, 2).v, cell(sum, head + 1, 2).v], [1, 0]);
-  assert.deepEqual([cell(slr, 5, 6).v, cell(slr, 6, 6).v, cell(slr, 6, 7).v], ['REPAIR PROOF', R.YES, 1]);
+  assert.deepEqual([cell(slr, 5, 13).v, cell(slr, 5, 15).v, cell(slr, 6, 15).v, cell(slr, 6, 16).v], ['TICKET NO.', 'REPAIR PROOF', R.YES, 1]);
 });
 
 test('toWorkbook: text stays text, numbers stay numbers, merges / widths / filter / rotated header are carried', () => {
@@ -125,13 +125,13 @@ test('toWorkbook: text stays text, numbers stay numbers, merges / widths / filte
   const wb = R.toWorkbook(sheets);
   assert.deepEqual(wb.SheetNames, ['SUMMARY', 'GC (AHBA)']);
   const gc = wb.Sheets['GC (AHBA)'], sum = wb.Sheets.SUMMARY;
-  assert.deepEqual([gc.B7.t, gc.B7.v], ['s', '0099000000001'], 'leading zeros of the account number survive');
-  assert.deepEqual([gc.A7.t, gc.A7.v, gc.AG7.t, gc.AG7.v], ['n', 1, 'n', 26]);
-  assert.equal(gc.G6.s.alignment.textRotation, 90); assert.equal(gc['!rows'][5].hpt, 215);
-  assert.equal(gc.G7.v, R.YES); assert.equal(gc.G8.v, R.NO); assert.equal(gc.G8.s.font.color.rgb, 'B23A26');
-  assert.deepEqual([gc.AJ7.v, gc.AJ8.v], ['COMPLIANCE', 'PENDING']);
-  assert.equal(gc['!ref'], 'A1:AM8'); assert.equal(gc['!autofilter'].ref, 'A6:AM8'); assert.equal(gc['!cols'].length, 39);
-  assert.ok(gc['!merges'].some(m => m.s.r === 4 && m.s.c === 6 && m.e.c === 31), 'PHOTO ATTACHMENT CHECKLIST spans the 26 columns');
+  assert.deepEqual([gc.C7.t, gc.C7.v], ['s', '0099000000001'], 'leading zeros of the account number survive');
+  assert.deepEqual([gc.A7.t, gc.A7.v, gc.AP7.t, gc.AP7.v], ['n', 1, 'n', 26]);
+  assert.equal(gc.P6.s.alignment.textRotation, 90); assert.equal(gc['!rows'][5].hpt, 215);
+  assert.equal(gc.P7.v, R.YES); assert.equal(gc.P8.v, R.NO); assert.equal(gc.P8.s.font.color.rgb, 'B23A26');
+  assert.deepEqual([gc.AS7.v, gc.AS8.v], ['COMPLIANCE', 'PENDING']);
+  assert.equal(gc['!ref'], 'A1:AW8'); assert.equal(gc['!autofilter'].ref, 'A6:AW8'); assert.equal(gc['!cols'].length, 49);
+  assert.ok(gc['!merges'].some(m => m.s.r === 4 && m.s.c === 15 && m.e.c === 40), 'PHOTO ATTACHMENT CHECKLIST spans the 26 columns');
   assert.deepEqual([sum.F6.t, sum.F6.v, sum.F6.z], ['n', 0.5, '0%']);
   for (const ws of Object.values(wb.Sheets)) for (const [k, c] of Object.entries(ws)) if (k[0] !== '!') { assert.ok(c.s && c.s.font && c.s.font.name === 'Arial', k); assert.ok(c.t === 's' || c.t === 'n'); }
 });
@@ -160,9 +160,45 @@ test('one date of completion: it is the first completion and stays put; the retu
   assert.deepEqual([rows['ZZ-R2'].status, rows['ZZ-R2'].returned, rows['ZZ-R2'].complied], ['COMPLIANCE', 'Dec 16, 2026, 9:00 AM', 'Dec 18, 2026, 11:00 AM']);
   assert.deepEqual([rows['ZZ-R3'].status, rows['ZZ-R3'].returned, rows['ZZ-R3'].complied], ['PENDING', '', ''], 'a validation that was undone leaves no compliance date');
   const [, gc, slr] = R.toSheets(rep);
-  const r1 = gc.cells.findIndex(r => r && r[4] && r[4].v === 'ZZ-R2');
-  assert.deepEqual([3, 35, 36, 37].map(c => cell(gc, r1, c).v), ['Dec 14, 2026, 4:47 PM', 'COMPLIANCE', 'Dec 16, 2026, 9:00 AM', 'Dec 18, 2026, 11:00 AM']);
-  assert.deepEqual([8, 9, 10, 11].map(c => cell(slr, 5, c).v), ['STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS']);
-  assert.deepEqual([3, 9, 10].map(c => cell(slr, 6, c).v), ['Dec 14, 2026, 4:47 PM', '', 'Dec 15, 2026, 11:00 AM']);
+  const r1 = gc.cells.findIndex(r => r && r[13] && r[13].v === 'ZZ-R2');
+  assert.deepEqual([12, 44, 46, 47].map(c => cell(gc, r1, c).v), ['Dec 14, 2026, 4:47 PM', 'COMPLIANCE', 'Dec 16, 2026, 9:00 AM', 'Dec 18, 2026, 11:00 AM']);
+  assert.deepEqual([17, 19, 20, 21].map(c => cell(slr, 5, c).v), ['STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS']);
+  assert.deepEqual([12, 19, 20].map(c => cell(slr, 6, c).v), ['Dec 14, 2026, 4:47 PM', '', 'Dec 15, 2026, 11:00 AM']);
   assert.match(R.COLUMNS, /validated_at/);
+});
+
+test('JO info columns: JO no., mobile, address, NAP code, package, modem serial, reel and the QA upload status (owner 2026-12-28)', () => {
+  const filed = (o) => Object.assign({ id: 'R1', status: 'completed', superseded_at: null, cpe: [{ category: 'modem', serial: 'ZZMODEM0001' }, { category: 'iptv', serial: 'ZZIPTV1' }],
+    foc_start_m: 1850, foc_end_m: 1722, foc_reel_no: 'ZZ-REEL-07', foc2_end_m: null, foc2_reel_no: null }, o);
+  const j1 = job('ZZ-1', { validated: true, qa_uploaded_at: '2026-12-19T03:00:00Z', job_order_no: 'JO-0099001', primary_no: '09990000001', other_contact_no: '09990000002',
+    address: '  12 ZZ STREET,  BRGY ZZ,   ZZ CITY ', plan: 'ZZ PLAN 1699' });
+  const j2 = job('ZZ-2', { validated: false, qa_uploaded_at: '2026-12-19T03:00:00Z', job_order_no: 'JO-0099002', primary_no: '09990000003', address: '', house_no: '7', street_name: 'ZZ AVE', brgy: 'BRGY ZZ', city: 'ZZ CITY' });
+  const j3 = job('SLRT-ZZ-1', { load_type: 'SLR-TICKET', validated: true });
+  const wims = { 'ZZ-1': { receipts: [filed({}), filed({ id: 'R0', superseded_at: '2026-12-18T00:00:00Z', cpe: [{ category: 'modem', serial: 'ZZOLD' }] }), filed({ id: 'R9', status: 'open', cpe: [{ category: 'modem', serial: 'ZZOPEN' }] })] },
+    'ZZ-2': { receipts: [filed({ id: 'R2', cpe: [], modem_serial: 'ZZMODEM0002', foc_start_m: 0, foc_end_m: 300, foc_reel_no: 'ZZ-REEL-08', foc2_end_m: 120, foc2_reel_no: 'ZZ-REEL-09' })] },
+    'SLRT-ZZ-1': { receipts: [] } };
+  const ports = { 'ZZ-1': { stencil: ' QCY001 LP001 NP1 ' } };
+  const rep = R.build({ jobs: [j1, j2, j3], photos: {}, orgs: ORGS, from: '2026-12-18', to: '2026-12-18', wims, ports });
+  const [a, b] = rep.contractors[0].install.map(r => r.info);
+  assert.deepEqual(a, { jo: 'JO-0099001', mobile: '09990000001 / 09990000002', address: '12 ZZ STREET, BRGY ZZ, ZZ CITY', plan: 'ZZ PLAN 1699', nap: 'QCY001 LP001 NP1',
+    modem: 'ZZMODEM0001', reelStart: '1850', reelEnd: '1722', reelNo: 'ZZ-REEL-07', upload: 'UPLOADED' });   // only the FILED declaration counts
+  assert.deepEqual(b, { jo: 'JO-0099002', mobile: '09990000003', address: '7, ZZ AVE, BRGY ZZ, ZZ CITY', plan: '', nap: '',
+    modem: 'ZZMODEM0002', reelStart: '0', reelEnd: '300 · R2: 120', reelNo: 'ZZ-REEL-08 · R2: ZZ-REEL-09', upload: 'NOT YET UPLOADED' });   // not Validated → never "uploaded"
+  assert.deepEqual([rep.wimsLoaded, rep.portsLoaded], [true, true]);
+
+  const sheets = R.toSheets(rep), gc = sheets[1], slr = sheets[2];
+  assert.deepEqual(Array.from({ length: 15 }, (_, c) => cell(gc, 5, c).v), ['#', 'JO NO.', 'ACCT NO', 'NAME', 'MOBILE NO.', 'COMPLETE ADDRESS', 'NAP CODE', 'PACKAGE', 'MODEM SERIAL NO.',
+    'REEL START (M)', 'REEL END (M)', 'REEL NO.', 'DATE COMPLETED', 'WO NO.', 'TEAM']);
+  assert.deepEqual([1, 4, 6, 8, 9, 11].map(c => cell(gc, 6, c).v), ['JO-0099001', '09990000001 / 09990000002', 'QCY001 LP001 NP1', 'ZZMODEM0001', '1850', 'ZZ-REEL-07']);
+  assert.deepEqual([cell(gc, 6, 45).v, cell(gc, 6, 45).s, cell(gc, 7, 45).v, cell(gc, 7, 45).s], ['UPLOADED', 'st_ok', 'NOT YET UPLOADED', 'st_pend']);
+  assert.deepEqual([cell(slr, 5, 18).v, cell(slr, 6, 18).v, cell(slr, 6, 8).v], ['QA UPLOAD STATUS', 'NOT YET UPLOADED', '']);
+  const wb = R.toWorkbook(sheets);
+  assert.deepEqual([wb.Sheets['GC (AHBA)'].E7.t, wb.Sheets['GC (AHBA)'].B7.t, wb.Sheets['GC (AHBA)'].J7.t], ['s', 's', 's'], 'mobile no., JO no. and reel readings stay text');
+
+  // a source that could not be read says so instead of looking empty
+  const blind = R.build({ jobs: [j1], photos: {}, orgs: ORGS, from: '2026-12-18', to: '2026-12-18' });
+  const x = blind.contractors[0].install[0].info;
+  assert.deepEqual([x.modem, x.reelStart, x.reelEnd, x.reelNo, x.nap, x.jo, x.upload], ['NOT LOADED', 'NOT LOADED', 'NOT LOADED', 'NOT LOADED', 'NOT LOADED', 'JO-0099001', 'UPLOADED']);
+  assert.deepEqual([blind.wimsLoaded, blind.portsLoaded], [false, false]);
+  assert.match(R.COLUMNS, /job_order_no,primary_no,other_contact_no,address,house_no,street_name,village,brgy,city,area,plan,qa_uploaded_at$/);
 });

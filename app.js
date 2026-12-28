@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-28.1';
+const APP_VERSION='2026-12-28.2';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -3608,7 +3608,9 @@ function paintCompleted(){
   if(!rows.length){body.innerHTML=`<tr><td colspan="8" class="empty-cell">${q.trim()?`No match for “${esc(q.trim())}” on this day${compOrg()?' for this contractor':''}.`:'No JOs for this contractor on this day.'}</td></tr>`;return}
   body.innerHTML=rows.map(j=>{
     const n=(compPhotos[j.id]||[]).length;
-    return `<tr><td><strong>${j.id}</strong></td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td>${upCol?completedUploadCell(j,upCan):''}</tr>`;
+    // JO number (R…) under the work order id (owner 2026-12-28) — the number the validator looks the JO up by; the search box already finds it
+    const jo=String(j.job_order_no||'').trim();
+    return `<tr><td><strong>${j.id}</strong>${jo?`<div class="comp-jo" title="Job order no.">JO No. <b>${esc(jo)}</b></div>`:''}</td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td>${upCol?completedUploadCell(j,upCan):''}</tr>`;
   }).join('');
   $$('#completedBody [data-upmark]').forEach(b=>b.onchange=()=>setUploadMark(b.dataset.upmark,b.checked,b));
   $$('#completedBody [data-gallery]').forEach(b=>b.onclick=()=>openGallery(b.dataset.gallery));
@@ -3709,7 +3711,7 @@ function paintNonCompliance(){
         :`<span style="font-size:10px;color:#586965">May photo ang lahat ng ${r.required} sa checklist — ang kailangang palitan ay ang nasa sinabi ng QA.</span>`;
       more=`<tr class="ncv-more"><td colspan="8">${list}<div style="margin-top:8px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><button type="button" class="ncv-link" data-ncgallery="${esc(r.id)}">View photos</button>${r.state==='open'&&ncCanFix()?`<button type="button" class="ncv-fix" data-ncfix="${esc(r.id)}">Attach photos · Re-submit to QA</button>`:''}</div></td></tr>`;
     }
-    return `<tr class="ncv-row" data-ncrow="${esc(r.id)}"><td><strong>${esc(r.id)}</strong><div style="font-size:10px;margin-top:2px">${esc(r.name||'—')}</div><div style="font-size:8px;color:#8a9894">${r.acct?'Acct '+esc(r.acct):''}</div></td>`
+    return `<tr class="ncv-row" data-ncrow="${esc(r.id)}"><td><strong>${esc(r.id)}</strong><div style="font-size:10px;margin-top:2px">${esc(r.name||'—')}</div><div style="font-size:8px;color:#8a9894">${[r.jo?'JO No. '+esc(r.jo):'',r.acct?'Acct '+esc(r.acct):''].filter(Boolean).join(' · ')}</div></td>`
       +`<td style="${many?'':'display:none'}">${esc(r.contractor)}</td><td>${esc(r.team||'—')}</td><td>${fmtWhen(r.completedAt)}</td><td>${fmtWhen(r.returnedAt)}${under}</td>`
       +`<td><div style="font-size:10px;color:#c2503a;max-width:260px">${esc(r.remarks||'—')}</div><div style="font-size:8px;color:#8a9894">${r.by?'by '+esc(r.by):''}</div></td><td>${ph}</td>`
       +`<td><span class="vbadge ${pill[r.state]}" style="white-space:nowrap">${esc(r.label)}</span></td></tr>${more}`;
@@ -3896,7 +3898,8 @@ async function downloadQaArchivePhotos(entries,onProgress){
   for(const entry of entries){entry.folder.file(entry.filename+'.'+entry.ext,entry.blob);delete entry.blob;}
 }
 // ---------- QA Validation report (owner 2026-12-21): Excel, one sheet per contractor, photo checklist per JO ----------
-// Reads ONLY what the report needs (18 job columns + job_id/label of the photos) for a From–To range of at most 31 days; the
+// Reads ONLY what the report needs (the job columns in QaValidationReport.COLUMNS + job_id/label of the photos + the WIMS
+// declaration and NAP stencil of each JO) for a From–To range of at most 31 days; the
 // rules and the sheets are in qa-validation-report.js. Read-only: nothing is written anywhere.
 let qaReportBusy=false;
 async function qaReportHttpError(r,what){ let d=''; try{ d=(await r.text()).slice(0,140); }catch(e){} return what+' could not be read — HTTP '+r.status+(d?' · '+d:''); }
@@ -3923,6 +3926,30 @@ async function qaReportFetchLabels(ids,onProgress){
       if(page.length<1000)break;
     }
     if(onProgress)onProgress(Math.min(start+100,unique.length),unique.length);
+  }
+  return m;
+}
+// JO info columns of the report (owner 2026-12-28). Both are read-only and optional: when one cannot be read the report is still
+// made, its cells say NOT LOADED and the dialog names what is missing.
+//   WIMS  = the team's filed material declaration (modem serial, FOC reel) — the same qa.validation_wims_export the ZIP sheet uses
+//   ports = the NAP stencil typed in the port reading at close-out (public.job_port_readings, live since 2026-12-22)
+async function qaReportFetchWims(jobsInRange,onProgress){
+  if(!window.QaWimsExport) throw new Error('WIMS export module is unavailable');
+  const map={};
+  for(let start=0;start<jobsInRange.length;start+=100){
+    Object.assign(map,await QaWimsExport.load(jobsInRange.slice(start,start+100),{url:SUPA_URL,key:SUPA_KEY,token:dashTok()}));
+    if(onProgress)onProgress(Math.min(start+100,jobsInRange.length),jobsInRange.length);
+  }
+  return map;
+}
+async function qaReportFetchPorts(ids){
+  const m={}, unique=[...new Set(ids.map(String))];
+  for(let start=0;start<unique.length;start+=100){
+    const q=unique.slice(start,start+100).map(encodeURIComponent).join(',');
+    const r=await fetch(`${SUPA_URL}/rest/v1/job_port_readings?select=job_id,stencil&job_id=in.(${q})&limit=1000`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    if(!r.ok)throw new Error(await qaReportHttpError(r,'NAP / port readings')); const page=await r.json();
+    if(!Array.isArray(page))throw new Error('NAP / port readings were unreadable');
+    page.forEach(x=>{m[x.job_id]={stencil:x.stencil||''};});
   }
   return m;
 }
@@ -3971,13 +3998,18 @@ async function runQaReport(dlg){
     const jobsInRange=await qaReportFetchJobs(from,to);
     if(!jobsInRange.length){ say('Walang finished JO sa petsang ito — walang na-download.',true); return; }
     const labels=await qaReportFetchLabels(jobsInRange.map(j=>j.id),(n,t)=>say(`Loading photo checklist… ${n} / ${t} JO`));
-    const rep=QaValidationReport.build({jobs:jobsInRange,photos:labels,orgs:orgById,from,to});
+    let wims=null, ports=null; const lacking=[];
+    try{ wims=await qaReportFetchWims(jobsInRange,(n,t)=>say(`Loading modem serial and reel (WIMS)… ${n} / ${t} JO`)); }catch(e){ lacking.push('modem serial / reel (WIMS)'); console.warn('QA report · WIMS:',e); }
+    say('Loading NAP codes…');
+    try{ ports=await qaReportFetchPorts(jobsInRange.map(j=>j.id)); }catch(e){ lacking.push('NAP code'); console.warn('QA report · ports:',e); }
+    const rep=QaValidationReport.build({jobs:jobsInRange,photos:labels,orgs:orgById,from,to,wims,ports});
     const wb=QaValidationReport.toWorkbook(QaValidationReport.toSheets(rep));
     const out=XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true});
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
     a.download=QaValidationReport.fileName(from,to); document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),9000);
     const txt=`${rep.jobs} JO · ${rep.contractors.length} contractor${rep.contractors.length===1?'':'s'} — ${rep.installs} new install, ${rep.slr} SLR ticket, ${rep.other} Transfer / IPTV`;
-    say('Na-download: '+txt); showToast('QA Validation report downloaded — '+txt);
+    const miss=lacking.length?` · HINDI nabasa ang ${lacking.join(' at ')} — "NOT LOADED" ang nakalagay sa mga column na iyon; subukan ulit mamaya.`:'';
+    say('Na-download: '+txt+miss,!!lacking.length); showToast((lacking.length?'⚠ ':'')+'QA Validation report downloaded — '+txt+(lacking.length?' · may hindi nabasa: '+lacking.join(', '):''));
   }catch(e){ say('Hindi natuloy: '+(e.message||e)+' — walang na-download.',true); showToast('❌ QA Validation report: '+(e.message||e)); }
   finally{ qaReportBusy=false; go.disabled=false; cancel.disabled=false; go.textContent='Download Excel'; }
 }

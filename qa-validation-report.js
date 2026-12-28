@@ -81,10 +81,48 @@
     used[out.toUpperCase()] = true; return out;
   }
 
-  // opts: { jobs, photos: { jobId: [label, …] }, orgs: { orgId: { code, name } }, from, to }
+  // ---- JO info columns (owner 2026-12-28: JO no., mobile no., complete address, NAP code, package, modem serial, reel start /
+  // end / number, QA upload status). Three sources, each read once for the whole range by app.js:
+  //   jobs row  → JO no., mobile no., address, package, upload mark
+  //   WIMS      → modem serial + FOC reel, from the team's FILED material declaration (qa.validation_wims_export, as the ZIP sheet)
+  //   port read → NAP code = the stencil the team typed in the port reading at close-out (live since 2026-12-22)
+  // "Port assigned" is not here: no part of the system records which port the subscriber was given.
+  var NOT_LOADED = 'NOT LOADED', UPLOADED = 'UPLOADED', NOT_UPLOADED = 'NOT YET UPLOADED';
+  function has(v) { return v !== undefined && v !== null && String(v).trim() !== ''; }
+  function uniq(list) { var seen = {}, out = []; list.forEach(function (v) { if (!has(v)) return; v = String(v).trim(); if (!seen[v]) { seen[v] = true; out.push(v); } }); return out; }
+  function addressOf(job) {
+    if (has(job.address)) return String(job.address).replace(/\s+/g, ' ').trim();      // the encoded address already carries every part
+    return uniq([job.house_no, job.street_name, job.village, job.brgy, job.city || job.area]).join(', ');
+  }
+  function mobileOf(job) { return uniq([job.primary_no, job.other_contact_no]).join(' / '); }
+  // ev = one row of qa.validation_wims_export ({ receipts: [...] }); undefined = that JO has no WIMS evidence row.
+  // Only a FILED declaration counts (not superseded, status completed). Two declarations on one JO are both shown, ' | ' between them.
+  function wimsOf(ev) {
+    var filed = ((ev && ev.receipts) || []).filter(function (r) { return r && !r.superseded_at && r.status === 'completed'; });
+    var each = function (fn) { return uniq(filed.map(fn)).join(' | '); };
+    var second = function (a, b) { return has(a) ? String(a).trim() + (has(b) ? ' · R2: ' + String(b).trim() : '') : (has(b) ? 'R2: ' + String(b).trim() : ''); };
+    return {
+      modem: each(function (r) { return uniq(((r.cpe || []).filter(function (c) { return c && c.category === 'modem'; }).map(function (c) { return c.serial; })).concat([r.modem_serial])).join(', '); }),
+      reelStart: each(function (r) { return has(r.foc_start_m) ? String(r.foc_start_m) : ''; }),
+      reelEnd: each(function (r) { return second(r.foc_end_m, r.foc2_end_m); }),
+      reelNo: each(function (r) { return second(r.foc_reel_no, r.foc2_reel_no); })
+    };
+  }
+  // null wims / ports = that source could not be read → the cells say so instead of looking empty
+  function infoOf(job, wims, ports) {
+    var w = wims ? wimsOf(wims[job.id]) : { modem: NOT_LOADED, reelStart: NOT_LOADED, reelEnd: NOT_LOADED, reelNo: NOT_LOADED };
+    var p = ports ? ports[job.id] : null;
+    return { jo: String(job.job_order_no == null ? '' : job.job_order_no), mobile: mobileOf(job), address: addressOf(job), plan: String(job.plan == null ? '' : job.plan),
+      nap: ports ? (p && has(p.stencil) ? String(p.stencil).trim() : '') : NOT_LOADED,
+      modem: w.modem, reelStart: w.reelStart, reelEnd: w.reelEnd, reelNo: w.reelNo,
+      upload: job.validated === true && has(job.qa_uploaded_at) ? UPLOADED : NOT_UPLOADED };
+  }
+
+  // opts: { jobs, photos: { jobId: [label, …] }, orgs: { orgId: { code, name } }, from, to,
+  //         wims: { jobId: evidence } | null, ports: { jobId: { stencil } } | null }   (null / absent = not loaded)
   function build(opts) {
     opts = opts || {};
-    var jobs = opts.jobs || [], photos = opts.photos || {}, orgs = opts.orgs || {};
+    var jobs = opts.jobs || [], photos = opts.photos || {}, orgs = opts.orgs || {}, wims = opts.wims || null, ports = opts.ports || null;
     var groups = {}, order = [];
     jobs.forEach(function (j) {
       var o = orgs[j.org_id] || null, key = o ? String(j.org_id) : '(none)';
@@ -104,7 +142,8 @@
       var row = { id: j.id, acct: String(j.ibass_acct_no == null ? '' : j.ibass_acct_no), name: nameOf(j), completed: when(j.completed_at || j.updated_at),
         sort: String(j.completed_at || j.updated_at || ''), team: j.team || '', type: j.load_type || '', status: status, remarks: remarksOf(j, status),
         returned: when(j.qa_returned_at), complied: j.validated ? when(j.validated_at) : '',
-        required: labels.length, uploaded: labels.length - missing.length, kulang: missing.length, missing: missing, photos: list.length };
+        required: labels.length, uploaded: labels.length - missing.length, kulang: missing.length, missing: missing, photos: list.length,
+        info: infoOf(j, wims, ports) };
       if (kind === 'install') row.marks = CHECKLIST.map(function (l) { return !need[l] ? NA : (have[l] ? YES : NO); });
       groups[key][kind].push(row);
     });
@@ -114,7 +153,8 @@
     });
     list.forEach(function (g) { ['install', 'slr', 'other'].forEach(function (k) { g[k].sort(function (a, b) { return a.sort.localeCompare(b.sort) || String(a.id).localeCompare(String(b.id)); }); }); });
     var count = function (k) { return list.reduce(function (n, g) { return n + g[k].length; }, 0); };
-    return { from: opts.from || '', to: opts.to || '', contractors: list, jobs: jobs.length, installs: count('install'), slr: count('slr'), other: count('other') };
+    return { from: opts.from || '', to: opts.to || '', contractors: list, jobs: jobs.length, installs: count('install'), slr: count('slr'), other: count('other'),
+      wimsLoaded: !!wims, portsLoaded: !!ports };
   }
 
   function rangeText(rep) {
@@ -123,7 +163,22 @@
   }
   var STATUS_STYLE = { 'COMPLIANCE': 'st_ok', 'NON COMPLIANCE': 'st_no', 'PENDING': 'st_pend' };
   var MARK_STYLE = {}; MARK_STYLE[YES] = 'yes'; MARK_STYLE[NO] = 'no'; MARK_STYLE[NA] = 'na';
-  var LEGEND = YES + ' = may na-upload na photo sa requirement    ' + NO + ' = walang photo    ' + NA + ' = hindi kasama sa checklist ng JO na iyon (mas lumang checklist)    ·    DATE COMPLETED = unang completion ng JO (hindi nagbabago kahit ibalik ng QA)';
+  var INFO_NOTE = '    ·    MODEM / REEL = galing sa WIMS declaration ng team    ·    NAP CODE = stencil na tinype ng team sa port reading (mula Dec 22, 2026)    ·    QA UPLOAD STATUS = ang check na "Uploaded" sa QA Validation';
+  var LEGEND = YES + ' = may na-upload na photo sa requirement    ' + NO + ' = walang photo    ' + NA + ' = hindi kasama sa checklist ng JO na iyon (mas lumang checklist)    ·    DATE COMPLETED = unang completion ng JO (hindi nagbabago kahit ibalik ng QA)' + INFO_NOTE;
+  var UPLOAD_STYLE = {}; UPLOAD_STYLE[UPLOADED] = 'st_ok'; UPLOAD_STYLE[NOT_UPLOADED] = 'st_pend';
+  // The first 15 columns of every contractor sheet, in the order the owner listed them; idCol = 'WO NO.' or 'TICKET NO.'
+  var LEAD_W = [4, 18, 16, 28, 16, 44, 22, 20, 20, 11, 13, 16, 22, 20, 12], LEAD = LEAD_W.length;
+  function leadHead(s, idCol) {
+    ['#', 'JO NO.', 'ACCT NO', 'NAME', 'MOBILE NO.', 'COMPLETE ADDRESS', 'NAP CODE', 'PACKAGE', 'MODEM SERIAL NO.', 'REEL START (M)', 'REEL END (M)', 'REEL NO.', 'DATE COMPLETED', idCol, 'TEAM']
+      .forEach(function (h, i) { put(s, HEAD, i, h, 'head'); });
+  }
+  function leadRow(s, r, n, row) {
+    var x = row.info;
+    put(s, r, 0, n, 'center'); put(s, r, 1, x.jo, 'text'); put(s, r, 2, row.acct, 'text'); put(s, r, 3, row.name, 'text'); put(s, r, 4, x.mobile, 'text');
+    put(s, r, 5, x.address, 'wrap'); put(s, r, 6, x.nap, 'text'); put(s, r, 7, x.plan, 'text'); put(s, r, 8, x.modem, 'text');
+    put(s, r, 9, x.reelStart, 'ctext'); put(s, r, 10, x.reelEnd, 'ctext'); put(s, r, 11, x.reelNo, 'text');
+    put(s, r, 12, row.completed, 'center'); put(s, r, 13, row.id, 'text'); put(s, r, 14, row.team, 'center');
+  }
 
   // A sheet under construction: rows of [value, styleName] cells.
   function sheet(name) { return { name: name, cells: [], merges: [], cols: [], rowHeights: {}, autofilter: null }; }
@@ -141,57 +196,61 @@
     var withInstall = [];
     rep.contractors.forEach(function (g) {
       if (g.install.length) {
-        var C1 = 6, CL = C1 + CHECKLIST.length - 1, s = sheet(sheetName(g.name, used)); g.sheet = s.name; withInstall.push(g);
-        titles(s, 'QA VALIDATION REPORT — ' + g.title, 'New install / SLI · Date completed: ' + span, LEGEND, CL + 8);
+        var C1 = LEAD, CL = C1 + CHECKLIST.length - 1, s = sheet(sheetName(g.name, used)); g.sheet = s.name; withInstall.push(g);
+        titles(s, 'QA VALIDATION REPORT — ' + g.title, 'New install / SLI · Date completed: ' + span, LEGEND, CL + 9);
         put(s, HEAD - 1, C1, 'PHOTO ATTACHMENT CHECKLIST', 'head'); for (var c = C1 + 1; c <= CL; c++) put(s, HEAD - 1, c, '', 'head');
         s.merges.push({ r1: HEAD - 1, c1: C1, r2: HEAD - 1, c2: CL });
-        ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'WO NO.', 'TEAM'].forEach(function (h, i) { put(s, HEAD, i, h, 'head'); });
+        leadHead(s, 'WO NO.');
         CHECKLIST.forEach(function (l, i) { put(s, HEAD, C1 + i, (i < 9 ? '0' : '') + (i + 1) + '  ' + l, 'headrot'); });
-        ['PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s, HEAD, CL + 1 + i, h, 'head'); });
+        ['PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'STATUS', 'QA UPLOAD STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s, HEAD, CL + 1 + i, h, 'head'); });
         s.rowHeights[HEAD] = 215;
         g.install.forEach(function (row, i) {
           var r = FIRST + i;
-          put(s, r, 0, i + 1, 'center'); put(s, r, 1, row.acct, 'text'); put(s, r, 2, row.name, 'text'); put(s, r, 3, row.completed, 'center');
-          put(s, r, 4, row.id, 'text'); put(s, r, 5, row.team, 'center');
+          leadRow(s, r, i + 1, row);
           row.marks.forEach(function (m, k) { put(s, r, C1 + k, m, MARK_STYLE[m]); });
           put(s, r, CL + 1, row.uploaded, 'center'); put(s, r, CL + 2, row.required, 'center'); put(s, r, CL + 3, row.kulang, row.kulang ? 'bad' : 'center');
-          put(s, r, CL + 4, row.status, STATUS_STYLE[row.status]); put(s, r, CL + 5, row.returned, 'center'); put(s, r, CL + 6, row.complied, 'center'); put(s, r, CL + 7, row.remarks, 'wrap');
+          put(s, r, CL + 4, row.status, STATUS_STYLE[row.status]); put(s, r, CL + 5, row.info.upload, UPLOAD_STYLE[row.info.upload]);
+          put(s, r, CL + 6, row.returned, 'center'); put(s, r, CL + 7, row.complied, 'center'); put(s, r, CL + 8, row.remarks, 'wrap');
         });
-        s.cols = [4, 16, 28, 22, 20, 12].concat(CHECKLIST.map(function () { return 6.5; }), [10, 10, 9, 17, 22, 22, 40]);
-        s.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.install.length - 1, c2: CL + 7 };
+        s.cols = LEAD_W.concat(CHECKLIST.map(function () { return 6.5; }), [10, 10, 9, 17, 20, 22, 22, 40]);
+        s.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.install.length - 1, c2: CL + 8 };
         out.push(s);
       }
       if (g.slr.length) {
         var s2 = sheet(sheetName(g.name.slice(0, 25) + ' - SLR', used));
         titles(s2, 'QA VALIDATION REPORT — ' + g.title + ' · SLR TICKETS', 'SLR ticket · Date completed: ' + span,
-          'Iisa lang ang required na photo ng SLR ticket: REPAIR PROOF.    ' + YES + ' = may na-upload    ' + NO + ' = wala', 12);
-        ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'TICKET NO.', 'TEAM', 'REPAIR PROOF', 'NO. OF PHOTOS', 'STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s2, HEAD, i, h, 'head'); });
+          'Iisa lang ang required na photo ng SLR ticket: REPAIR PROOF.    ' + YES + ' = may na-upload    ' + NO + ' = wala' + INFO_NOTE, LEAD + 7);
+        leadHead(s2, 'TICKET NO.');
+        ['REPAIR PROOF', 'NO. OF PHOTOS', 'STATUS', 'QA UPLOAD STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s2, HEAD, LEAD + i, h, 'head'); });
         s2.rowHeights[HEAD] = 30;
         g.slr.forEach(function (row, i) {
           var r = FIRST + i, m = row.kulang ? NO : YES;
-          put(s2, r, 0, i + 1, 'center'); put(s2, r, 1, row.acct, 'text'); put(s2, r, 2, row.name, 'text'); put(s2, r, 3, row.completed, 'center');
-          put(s2, r, 4, row.id, 'text'); put(s2, r, 5, row.team, 'center'); put(s2, r, 6, m, MARK_STYLE[m]); put(s2, r, 7, row.photos, 'center');
-          put(s2, r, 8, row.status, STATUS_STYLE[row.status]); put(s2, r, 9, row.returned, 'center'); put(s2, r, 10, row.complied, 'center'); put(s2, r, 11, row.remarks, 'wrap');
+          leadRow(s2, r, i + 1, row);
+          put(s2, r, LEAD, m, MARK_STYLE[m]); put(s2, r, LEAD + 1, row.photos, 'center');
+          put(s2, r, LEAD + 2, row.status, STATUS_STYLE[row.status]); put(s2, r, LEAD + 3, row.info.upload, UPLOAD_STYLE[row.info.upload]);
+          put(s2, r, LEAD + 4, row.returned, 'center'); put(s2, r, LEAD + 5, row.complied, 'center'); put(s2, r, LEAD + 6, row.remarks, 'wrap');
         });
-        s2.cols = [4, 16, 28, 22, 20, 12, 13, 13, 17, 22, 22, 40];
-        s2.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.slr.length - 1, c2: 11 };
+        s2.cols = LEAD_W.concat([13, 13, 17, 20, 22, 22, 40]);
+        s2.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.slr.length - 1, c2: LEAD + 6 };
         out.push(s2);
       }
       if (g.other.length) {
         var s3 = sheet(sheetName(g.name.slice(0, 17) + ' - TRANSFER IPTV', used));
         titles(s3, 'QA VALIDATION REPORT — ' + g.title + ' · TRANSFER / IPTV', 'Transfer / IPTV · Date completed: ' + span,
-          'Tatlo lang ang required na photo ng Transfer at ng IPTV. Nakalista sa "MGA KULANG NA PHOTO" ang walang na-upload.', 15);
-        ['#', 'ACCT NO', 'NAME', 'DATE COMPLETED', 'WO NO.', 'TEAM', 'TYPE', 'PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'MGA KULANG NA PHOTO', 'STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s3, HEAD, i, h, 'head'); });
+          'Tatlo lang ang required na photo ng Transfer at ng IPTV. Nakalista sa "MGA KULANG NA PHOTO" ang walang na-upload.' + INFO_NOTE, LEAD + 10);
+        leadHead(s3, 'WO NO.');
+        ['TYPE', 'PHOTOS UPLOADED', 'REQUIRED', 'KULANG', 'MGA KULANG NA PHOTO', 'STATUS', 'QA UPLOAD STATUS', 'DATE RETURNED (NON COMPLIANCE)', 'DATE OF COMPLIANCE', 'QA REMARKS'].forEach(function (h, i) { put(s3, HEAD, LEAD + i, h, 'head'); });
         s3.rowHeights[HEAD] = 30;
         g.other.forEach(function (row, i) {
           var r = FIRST + i;
-          put(s3, r, 0, i + 1, 'center'); put(s3, r, 1, row.acct, 'text'); put(s3, r, 2, row.name, 'text'); put(s3, r, 3, row.completed, 'center');
-          put(s3, r, 4, row.id, 'text'); put(s3, r, 5, row.team, 'center'); put(s3, r, 6, row.type, 'center');
-          put(s3, r, 7, row.uploaded, 'center'); put(s3, r, 8, row.required, 'center'); put(s3, r, 9, row.kulang, row.kulang ? 'bad' : 'center');
-          put(s3, r, 10, row.missing.join(', '), 'wrap'); put(s3, r, 11, row.status, STATUS_STYLE[row.status]); put(s3, r, 12, row.returned, 'center'); put(s3, r, 13, row.complied, 'center'); put(s3, r, 14, row.remarks, 'wrap');
+          leadRow(s3, r, i + 1, row);
+          put(s3, r, LEAD, row.type, 'center');
+          put(s3, r, LEAD + 1, row.uploaded, 'center'); put(s3, r, LEAD + 2, row.required, 'center'); put(s3, r, LEAD + 3, row.kulang, row.kulang ? 'bad' : 'center');
+          put(s3, r, LEAD + 4, row.missing.join(', '), 'wrap'); put(s3, r, LEAD + 5, row.status, STATUS_STYLE[row.status]); put(s3, r, LEAD + 6, row.info.upload, UPLOAD_STYLE[row.info.upload]);
+          put(s3, r, LEAD + 7, row.returned, 'center'); put(s3, r, LEAD + 8, row.complied, 'center'); put(s3, r, LEAD + 9, row.remarks, 'wrap');
         });
-        s3.cols = [4, 16, 28, 22, 20, 12, 12, 10, 10, 9, 44, 17, 22, 22, 40];
-        s3.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.other.length - 1, c2: 14 };
+        s3.cols = LEAD_W.concat([12, 10, 10, 9, 44, 17, 20, 22, 22, 40]);
+        s3.autofilter = { r1: HEAD, c1: 0, r2: FIRST + g.other.length - 1, c2: LEAD + 9 };
         out.push(s3);
       }
     });
@@ -243,6 +302,7 @@
     cell: { font: font(), border: BOX, alignment: LEFT },
     text: { font: font(), border: BOX, alignment: LEFT, numFmt: '@' },
     center: { font: font(), border: BOX, alignment: MID },
+    ctext: { font: font(), border: BOX, alignment: MID, numFmt: '@' },
     bold: { font: font({ bold: true }), border: BOX, alignment: LEFT },
     wrap: { font: font({ sz: 9 }), border: BOX, alignment: { horizontal: 'left', vertical: 'center', wrapText: true } },
     yes: { font: font({ bold: true, color: { rgb: '1B6B3A' } }), fill: fill('E3F4EA'), border: BOX, alignment: MID },
@@ -289,7 +349,7 @@
 
   // PostgREST filter for the QA Validation list over a Manila date range — the SAME rule as the page's one-day list (app.js
   // completedQuery): completed in the range, or returned to the team (backjob) and not yet re-completed; soft-deleted JOs are left out.
-  var COLUMNS = 'id,org_id,team,load_type,load_date,status,validated,validated_at,qa_returned_at,qa_return_resolved_at,qa_return_remarks,qa_returned_by,completed_at,updated_at,ibass_acct_no,subscriber,first_name,middle_name,last_name';
+  var COLUMNS = 'id,org_id,team,load_type,load_date,status,validated,validated_at,qa_returned_at,qa_return_resolved_at,qa_return_remarks,qa_returned_by,completed_at,updated_at,ibass_acct_no,subscriber,first_name,middle_name,last_name,job_order_no,primary_no,other_contact_no,address,house_no,street_name,village,brgy,city,area,plan,qa_uploaded_at';
   function rangeQuery(from, to) {
     var s = (from + 'T00:00:00+08:00').replace('+', '%2B'), e = (to + 'T23:59:59.999+08:00').replace('+', '%2B');
     var day = 'or(and(completed_at.gte.' + s + ',completed_at.lte.' + e + '),and(completed_at.is.null,updated_at.gte.' + s + ',updated_at.lte.' + e + '))';
@@ -298,7 +358,7 @@
   }
   function fileName(from, to) { return 'AHBA_QA_Validation_Report_' + (from === to ? from : from + '_to_' + to) + '.xlsx'; }
 
-  return { CHECKLIST: CHECKLIST, V1: V1, V2: V2, BY_TYPE: BY_TYPE, MAX_DAYS: MAX_DAYS, YES: YES, NO: NO, NA: NA, STYLES: STYLES, COLUMNS: COLUMNS,
+  return { CHECKLIST: CHECKLIST, V1: V1, V2: V2, BY_TYPE: BY_TYPE, MAX_DAYS: MAX_DAYS, YES: YES, NO: NO, NA: NA, STYLES: STYLES, COLUMNS: COLUMNS, LEAD: LEAD, NOT_LOADED: NOT_LOADED, UPLOADED: UPLOADED, NOT_UPLOADED: NOT_UPLOADED, wimsOf: wimsOf, infoOf: infoOf,
     canon: canon, labelsFor: labelsFor, kindOf: kindOf, statusOf: statusOf, rangeError: rangeError, sheetName: sheetName, build: build, toSheets: toSheets,
     toWorkbook: toWorkbook, rangeQuery: rangeQuery, fileName: fileName };
 });
