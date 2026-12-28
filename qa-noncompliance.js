@@ -134,7 +134,7 @@
     if (r.missing) rows.push(['Required photos', r.uploaded + ' of ' + r.required + ' attached']);
     var note = r.missing == null ? 'The photo list could not be loaded.'
       : (r.missing.length ? '' : 'All ' + r.required + ' required photos are attached — what must be replaced is in the QA remark.');
-    return { id: r.id, state: r.state, title: WHY_TITLE[r.state] + ' · ' + r.id, rows: rows, missing: r.missing, note: note };
+    return { id: r.id, state: r.state, title: WHY_TITLE[r.state] + ' · ' + (r.jo || r.id), rows: rows, missing: r.missing, note: note };
   }
 
   // ---- Excel (same sheet description as QaValidationReport.toSheets → QaValidationReport.toWorkbook) ----

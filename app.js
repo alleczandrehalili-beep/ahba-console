@@ -3608,9 +3608,11 @@ function paintCompleted(){
   if(!rows.length){body.innerHTML=`<tr><td colspan="8" class="empty-cell">${q.trim()?`No match for “${esc(q.trim())}” on this day${compOrg()?' for this contractor':''}.`:'No JOs for this contractor on this day.'}</td></tr>`;return}
   body.innerHTML=rows.map(j=>{
     const n=(compPhotos[j.id]||[]).length;
-    // JO number (R…) under the work order id (owner 2026-12-28) — the number the validator looks the JO up by; the search box already finds it
-    const jo=String(j.job_order_no||'').trim();
-    return `<tr><td><strong>${j.id}</strong>${jo?`<div class="comp-jo" title="Job order no.">JO No. <b>${esc(jo)}</b></div>`:''}</td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td>${upCol?completedUploadCell(j,upCan):''}</tr>`;
+    // First column = the JO number (R…), not the work order id (owner 2026-12-28: "palitan mo yung work order ng JO Number") — the number
+    // the validator looks the JO up by. A JO without one (an SLR ticket, an old load) shows its ticket / work order id instead, marked as such;
+    // the work order id stays in the tooltip and the search box still finds either.
+    const jo=String(j.job_order_no||'').trim(), alt=String(j.ticket_no||'').trim()||j.id;
+    return `<tr><td title="Work order ${esc(j.id)}">${jo?`<strong>${esc(jo)}</strong>`:`<strong>${esc(alt)}</strong><div class="comp-jo">no JO number</div>`}</td><td>${j.team||'—'}</td><td><strong>${esc(j.subscriber||'—')}</strong></td><td>${esc(j.area||'—')}</td><td>${fmtWhen(j.completed_at||j.updated_at)}</td><td><button class="assign-btn" data-gallery="${j.id}">${n} photo${n===1?'':'s'} · View</button></td><td>${completedValidationCell(j,dashCanEdit('completed'))}</td>${upCol?completedUploadCell(j,upCan):''}</tr>`;
   }).join('');
   $$('#completedBody [data-upmark]').forEach(b=>b.onchange=()=>setUploadMark(b.dataset.upmark,b.checked,b));
   $$('#completedBody [data-gallery]').forEach(b=>b.onclick=()=>openGallery(b.dataset.gallery));
@@ -3711,7 +3713,7 @@ function paintNonCompliance(){
         :`<span style="font-size:10px;color:#586965">May photo ang lahat ng ${r.required} sa checklist — ang kailangang palitan ay ang nasa sinabi ng QA.</span>`;
       more=`<tr class="ncv-more"><td colspan="8">${list}<div style="margin-top:8px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><button type="button" class="ncv-link" data-ncgallery="${esc(r.id)}">View photos</button>${r.state==='open'&&ncCanFix()?`<button type="button" class="ncv-fix" data-ncfix="${esc(r.id)}">Attach photos · Re-submit to QA</button>`:''}</div></td></tr>`;
     }
-    return `<tr class="ncv-row" data-ncrow="${esc(r.id)}"><td><strong>${esc(r.id)}</strong><div style="font-size:10px;margin-top:2px">${esc(r.name||'—')}</div><div style="font-size:8px;color:#8a9894">${[r.jo?'JO No. '+esc(r.jo):'',r.acct?'Acct '+esc(r.acct):''].filter(Boolean).join(' · ')}</div></td>`
+    return `<tr class="ncv-row" data-ncrow="${esc(r.id)}"><td title="Work order ${esc(r.id)}"><strong>${esc(r.jo||r.id)}</strong><div style="font-size:10px;margin-top:2px">${esc(r.name||'—')}</div><div style="font-size:8px;color:#8a9894">${r.acct?'Acct '+esc(r.acct):''}</div></td>`
       +`<td style="${many?'':'display:none'}">${esc(r.contractor)}</td><td>${esc(r.team||'—')}</td><td>${fmtWhen(r.completedAt)}</td><td>${fmtWhen(r.returnedAt)}${under}</td>`
       +`<td><div style="font-size:10px;color:#c2503a;max-width:260px">${esc(r.remarks||'—')}</div><div style="font-size:8px;color:#8a9894">${r.by?'by '+esc(r.by):''}</div></td><td>${ph}</td>`
       +`<td><span class="vbadge ${pill[r.state]}" style="white-space:nowrap">${esc(r.label)}</span></td></tr>${more}`;

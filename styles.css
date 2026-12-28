@@ -412,5 +412,4 @@ html,body{overflow-x:hidden;max-width:100%}
 .wr-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 12px;border-top:1px solid #edf1ee;background:#fafbf8}
 .wr-btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 14px;font:800 11px 'DM Sans',sans-serif;color:#28413b;cursor:pointer}
 .wr-btn.go{background:#0f3d2e;border-color:#0f3d2e;color:#fff}
-.comp-jo{margin-top:3px;font:600 10px 'DM Sans',sans-serif;color:#6b7a75;white-space:nowrap}
-.comp-jo b{font-weight:800;color:#0f3d2e;letter-spacing:.02em}
+.comp-jo{margin-top:2px;font:600 8px 'DM Sans',sans-serif;color:#8a9894;white-space:nowrap}
