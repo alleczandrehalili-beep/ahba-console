@@ -49,7 +49,7 @@ async function reqOk(r,what){
   throw new Error(msg);
 }
 // ---- App version stamp + auto "new version" nudge (kills stale-cache confusion after deploy) ----
-const APP_VERSION='2026-12-28.2';
+const APP_VERSION='2026-12-28.3';
 function _stampVersion(){ try{ const el=document.getElementById('appVerStamp'); if(el) el.textContent='v'+APP_VERSION; }catch(e){} }
 function _showVerNudge(){
   if(document.getElementById('verNudge')) return;
@@ -931,16 +931,22 @@ function openJobDetail(jobId){
         const p=rows&&rows[0];
         if(!p){ box.innerHTML='<b>🔌 Port availability</b><span style="color:#8a9894">— no reading yet</span>'; return; }
         const byNp={}; (p.ports||[]).forEach(x=>{ (byNp[x.np]=byNp[x.np]||[]).push(x); });
+        // real NP numbers from the stencil + the port assigned to the subscriber (owner 2026-12-28); old readings: the "P#" typed in the stencil, if any
+        const labs=portNpLabelsC(p.stencil), npName=np=>esc(labs[np-1]||np);
+        const pa=(window.QaValidationReport&&QaValidationReport.portAssignedOf)?QaValidationReport.portAssignedOf(p.stencil,p.ports):'';
         const npHtml=Object.keys(byNp).sort((a,b)=>a-b).map(np=>{
           const cells=byNp[np].sort((a,b)=>a.port-b.port).map(x=>
-            `<span title="NP${np} P${x.port} — ${x.status}" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;border-radius:5px;font:800 10px system-ui;margin:1px;background:${x.status==='vacant'?'#e7f7ef':'#fbe9e7'};color:${x.status==='vacant'?'#0b5e44':'#b3402c'};border:1px solid ${x.status==='vacant'?'#9fe1cb':'#f0b9ae'}">P${x.port}</span>`).join('');
+            x.assigned===true
+              ?`<span title="NP${npName(np)} P${x.port} — PORT ASSIGNED to this subscriber" style="display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;border-radius:5px;font:800 10px system-ui;margin:1px;background:#1d4f91;color:#fff;border:1px solid #173f73">★P${x.port}</span>`
+              :`<span title="NP${npName(np)} P${x.port} — ${x.status}" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;border-radius:5px;font:800 10px system-ui;margin:1px;background:${x.status==='vacant'?'#e7f7ef':'#fbe9e7'};color:${x.status==='vacant'?'#0b5e44':'#b3402c'};border:1px solid ${x.status==='vacant'?'#9fe1cb':'#f0b9ae'}">P${x.port}</span>`).join('');
           const v=byNp[np].filter(x=>x.status==='vacant').length;
-          return `<div style="margin-top:4px"><span style="font:800 10px system-ui;color:#56655f;margin-right:6px">NP${np} · ${v}/8 vacant</span>${cells}</div>`;
+          return `<div style="margin-top:4px"><span style="font:800 10px system-ui;color:#56655f;margin-right:6px">NP${npName(np)} · ${v}/8 vacant</span>${cells}</div>`;
         }).join('');
         box.innerHTML=`<b>🔌 Port availability upon completion</b>`
           +`<span style="font-weight:800;color:#0b5e44">${p.vacant_count} / ${p.total_ports} vacant</span>`
           +` <span style="color:#56655f">· NAP ${esc(p.stencil)} · ${p.np_count} NP box${p.np_count>1?'es':''}</span>`
-          +`<div>${npHtml}</div><div style="font-size:10px;color:#8a9894;margin-top:3px">Green = vacant (available) · Red = occupied (not available)</div>`;
+          +` <span id="jdPortAsg" style="font-weight:800;color:${pa?'#1d4f91':'#8a9894'}">· Port assigned: ${pa?esc(pa):'not recorded'}</span>`
+          +`<div>${npHtml}</div><div style="font-size:10px;color:#8a9894;margin-top:3px">Green = vacant (available) · Red = occupied (not available) · Blue ★ = port assigned to this subscriber</div>`;
       })
       .catch(()=>{ const box=$('#jdPorts'); if(box) box.innerHTML='<b>🔌 Port availability</b><span style="color:#8a9894">— could not load</span>'; });
   }
@@ -1196,10 +1202,13 @@ async function jobPhotoComplete(job,mode){
 // ---------- 🔌 Port requirement on a console close-out (owner 2026-12-22) ----------
 // Kapareho ng mobile (ports-01): bago maisulat ang Completed mula sa console, kailangan may
 // port reading ang JO. Kung mayroon na (galing sa phone), tuloy agad; kung wala, ang console
-// user mismo ang magta-type ng NAP stencil at magmamarka ng Vacant/Occupied sa dialog.
+// user mismo ang magta-type ng NAP stencil, magmamarka ng Vacant/Occupied at pipili ng PORT ASSIGNED
+// (ang port na ikinabit sa subscriber — owner 2026-12-28; nasa ports[] bilang assigned:true, walang bagong column).
 // Saklaw: lahat ng SLI types; exempt ang SLR-TICKET at MDU DOCSIS (walang NAP).
 // Ang QA "Re-submitted" na light path ay HINDI naka-gate (unang completion lang), kagaya sa mobile.
 const portNpCountC = v => { const m=String(v||'').toUpperCase().match(/NP\s*(\d+(?:\s*-\s*\d+)*)/); return m?m[1].split('-').length:0; };
+// the REAL number of each NP box in the stencil ("NP6-7-8" → ['6','7','8']) — shown on the tabs and in Port assigned
+const portNpLabelsC = v => { const m=String(v||'').toUpperCase().match(/NP\s*(\d+(?:\s*-\s*\d+)*)/); return m?m[1].split('-').map(x=>x.trim()):[]; };
 const portAppliesC = j => !!j && (j.load_type||'SLI')!=='SLR-TICKET' && !/DOCSIS/i.test(j.dwelling_type||'');
 async function portReadingEnsure(j){
   if(!portAppliesC(j)) return true;
@@ -1214,37 +1223,43 @@ function portReadingDialog(j){
   return new Promise(resolve=>{
     const old=document.getElementById('cpDlg'); if(old) old.remove();
     const dlg=document.createElement('dialog'); dlg.id='cpDlg';
-    dlg.style.cssText='border:0;border-radius:14px;padding:0;max-width:430px;width:92vw;box-shadow:0 18px 60px rgba(0,0,0,.35)';
+    dlg.style.cssText='border:0;border-radius:14px;padding:0;max-width:470px;width:94vw;box-shadow:0 18px 60px rgba(0,0,0,.35)';
     document.body.appendChild(dlg);
-    const st={stencil:'',cur:0,marks:[]};
+    // asg = PORT ASSIGNED (owner 2026-12-28): the one port the subscriber was connected to — same global index as marks (box*8 + port)
+    const st={stencil:'',cur:0,marks:[],asg:null};
+    const asgOk=N=>Number.isInteger(st.asg)&&st.asg<N&&st.marks[st.asg]==='occupied';
     function paint(){
-      const n=portNpCountC(st.stencil), N=n*8; if(st.cur>=n) st.cur=0;
-      const done=n>0 && st.marks.slice(0,N).filter(Boolean).length===N;
+      const n=portNpCountC(st.stencil), N=n*8, labs=portNpLabelsC(st.stencil); if(st.cur>=n) st.cur=0;
+      const marked=n>0 && st.marks.slice(0,N).filter(Boolean).length===N, done=marked&&asgOk(N);
       let h='<div style="padding:16px 16px 14px;font:13px system-ui;color:#1b2b27">'
         +'<div style="font-weight:800;font-size:14px">🔌 Port availability upon completion <span style="color:#c2503a">· REQUIRED</span></div>'
-        +'<div style="font-size:11px;color:#56655f;margin-top:3px">'+esc(j.id)+' · '+esc(j.subscriber||'')+' — walang reading mula sa phone; i-type ang NAP stencil at markahan ang bawat port.</div>'
+        +'<div style="font-size:11px;color:#56655f;margin-top:3px">'+esc(j.id)+' · '+esc(j.subscriber||'')+' — walang reading mula sa phone; i-type ang NAP stencil, markahan ang bawat port at piliin ang <b>port na ikinabit sa subscriber</b>.</div>'
         +'<div style="font-size:11px;font-weight:700;color:#4a5c56;margin-top:10px">NAP Stencil</div>'
         +'<input id="cpSten" value="'+esc(st.stencil)+'" autocapitalize="characters" spellcheck="false" placeholder="e.g. QCY03 LP114 NP1-2" style="width:100%;box-sizing:border-box;border:1px solid #dfe5df;border-radius:9px;padding:9px;font-family:monospace;font-size:13px;text-transform:uppercase;margin-top:3px">';
       if(!n){ h+='<div style="font-size:10.5px;font-weight:700;color:#c2503a;margin-top:5px">I-type ang stencil na may NP number — bawat NP = 8 ports (NP1 → 8 · NP1-2 → 16 · NP1-2-3 → 24)</div>'; }
       else{
         h+='<div style="font-size:10.5px;font-weight:700;color:#0e6f52;margin-top:5px">✓ '+n+' NP box'+(n>1?'es':'')+' = '+N+' ports</div>';
         if(n>1){ h+='<div style="display:flex;gap:6px;margin-top:7px">'+Array.from({length:n}).map((_,b)=>{
-          const mk=st.marks.slice(b*8,b*8+8).filter(Boolean).length;
-          return '<button type="button" data-cpnp="'+b+'" style="flex:1;border:1px solid '+(b===st.cur?'#107b5e':'#dfe5df')+';background:'+(b===st.cur?'#107b5e':'#fff')+';color:'+(b===st.cur?'#fff':'#56655f')+';border-radius:8px;padding:6px 4px;font-weight:800;font-size:11px;cursor:pointer">NP'+(b+1)+(mk===8?' ✓':' · '+mk+'/8')+'</button>';
+          const mk=st.marks.slice(b*8,b*8+8).filter(Boolean).length, star=asgOk(N)&&Math.floor(st.asg/8)===b?' ★':'';
+          return '<button type="button" data-cpnp="'+b+'" style="flex:1;border:1px solid '+(b===st.cur?'#107b5e':'#dfe5df')+';background:'+(b===st.cur?'#107b5e':'#fff')+';color:'+(b===st.cur?'#fff':'#56655f')+';border-radius:8px;padding:6px 4px;font-weight:800;font-size:11px;cursor:pointer">NP'+esc(labs[b])+star+(mk===8?' ✓':' · '+mk+'/8')+'</button>';
         }).join('')+'</div>'; }
-        h+='<div style="display:grid;grid-template-columns:34px 1fr 1fr;margin-top:8px;border:1px solid #e3e8e2;border-radius:9px;overflow:hidden">'
+        h+='<div style="display:grid;grid-template-columns:34px 1fr 1fr 1fr;margin-top:8px;border:1px solid #e3e8e2;border-radius:9px;overflow:hidden">'
           +'<div style="background:#0e3531;padding:6px 4px"></div>'
           +'<div style="background:#0e3531;color:#eaf5f1;font-weight:800;font-size:10px;padding:6px 4px;text-align:center">VACANT<br><small style="font-weight:600;font-size:8px">(available)</small></div>'
-          +'<div style="background:#5c1f18;color:#fbe9e7;font-weight:800;font-size:10px;padding:6px 4px;text-align:center">OCCUPIED<br><small style="font-weight:600;font-size:8px">(not available)</small></div>';
-        for(let p=0;p<8;p++){ const i=st.cur*8+p;
-          h+='<div style="font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center;background:#f4f8f5;border-top:1px solid #e9eeeb">P'+(p+1)+'</div>';
+          +'<div style="background:#5c1f18;color:#fbe9e7;font-weight:800;font-size:10px;padding:6px 4px;text-align:center">OCCUPIED<br><small style="font-weight:600;font-size:8px">(not available)</small></div>'
+          +'<div style="background:#173f73;color:#e8f0fb;font-weight:800;font-size:10px;padding:6px 4px;text-align:center">PORT ASSIGNED<br><small style="font-weight:600;font-size:8px">(sa subscriber)</small></div>';
+        for(let p=0;p<8;p++){ const i=st.cur*8+p, mine=st.asg===i, bg=mine?'background:#eaf2fd;':'';
+          h+='<div style="font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center;background:'+(mine?'#d6e6fb':'#f4f8f5')+';border-top:1px solid #e9eeeb">P'+(p+1)+'</div>';
           [['vacant','#18a57b'],['occupied','#c2503a']].forEach(pv=>{
-            h+='<label style="display:flex;justify-content:center;align-items:center;padding:7px 0;border-top:1px solid #e9eeeb;cursor:pointer"><input type="radio" name="cp_'+i+'" data-cpm="'+i+'" data-cpv="'+pv[0]+'" '+(st.marks[i]===pv[0]?'checked':'')+' style="width:16px;height:16px;accent-color:'+pv[1]+'"></label>';
+            h+='<label style="'+bg+'display:flex;justify-content:center;align-items:center;padding:7px 0;border-top:1px solid #e9eeeb;cursor:pointer"><input type="radio" name="cp_'+i+'" data-cpm="'+i+'" data-cpv="'+pv[0]+'" '+(st.marks[i]===pv[0]?'checked':'')+' style="width:16px;height:16px;accent-color:'+pv[1]+'"></label>';
           });
+          h+='<label style="'+bg+'display:flex;justify-content:center;align-items:center;padding:7px 0;border-top:1px solid #e9eeeb;border-left:1px solid #e9eeeb;cursor:pointer"><input type="radio" name="cp_asg" data-cpa="'+i+'" '+(mine?'checked':'')+' style="width:16px;height:16px;accent-color:#1d4f91"></label>';
         }
         const vac=st.marks.slice(0,N).filter(v=>v==='vacant').length;
-        const per=n>1?' ('+Array.from({length:n}).map((_,b)=>'NP'+(b+1)+': '+st.marks.slice(b*8,b*8+8).filter(v=>v==='vacant').length).join(' · ')+')':'';
-        h+='</div><div style="margin-top:7px;font-weight:800;font-size:12px;color:#0b5e44">Vacant: '+vac+' / '+N+per+'</div>';
+        const per=n>1?' ('+Array.from({length:n}).map((_,b)=>'NP'+labs[b]+': '+st.marks.slice(b*8,b*8+8).filter(v=>v==='vacant').length).join(' · ')+')':'';
+        h+='</div><div style="margin-top:7px;font-weight:800;font-size:12px;color:#0b5e44">Vacant: '+vac+' / '+N+esc(per)+'</div>'
+          +(asgOk(N)?'<div id="cpAsgLine" style="margin-top:3px;font-weight:800;font-size:12px;color:#1d4f91">Port assigned: NP'+esc(labs[Math.floor(st.asg/8)])+' P'+(st.asg%8+1)+'</div>'
+                    :'<div id="cpAsgLine" style="margin-top:3px;font-weight:700;font-size:11px;color:#c2503a">Piliin ang PORT ASSIGNED — ang port na ikinabit sa subscriber.</div>');
       }
       h+='<div id="cpErr" style="font-size:11px;font-weight:700;color:#c2503a;margin-top:6px"></div>'
         +'<div style="display:flex;gap:8px;margin-top:12px">'
@@ -1253,22 +1268,29 @@ function portReadingDialog(j){
         +'</div></div>';
       dlg.innerHTML=h;
       const inp=dlg.querySelector('#cpSten');
-      inp.oninput=()=>{ const was=portNpCountC(st.stencil); st.stencil=inp.value; if(portNpCountC(st.stencil)!==was){ st.marks=[]; st.cur=0; const k=inp.selectionStart; paint(); const i2=dlg.querySelector('#cpSten'); i2.focus(); try{ i2.setSelectionRange(k,k); }catch(_e){} } };
+      // a different NP count = a different set of ports → start over; the same count with another NP number only relabels
+      inp.oninput=()=>{ const was=portNpLabelsC(st.stencil).join('-'), wasN=portNpCountC(st.stencil); st.stencil=inp.value;
+        if(portNpLabelsC(st.stencil).join('-')!==was){ if(portNpCountC(st.stencil)!==wasN){ st.marks=[]; st.cur=0; st.asg=null; st.asgWas=undefined; }
+          const k=inp.selectionStart; paint(); const i2=dlg.querySelector('#cpSten'); i2.focus(); try{ i2.setSelectionRange(k,k); }catch(_e){} } };
       dlg.querySelectorAll('[data-cpnp]').forEach(b=>b.onclick=()=>{ st.cur=+b.dataset.cpnp; paint(); });
-      dlg.querySelectorAll('[data-cpm]').forEach(r2=>r2.onchange=()=>{ st.marks[+r2.dataset.cpm]=r2.dataset.cpv; paint(); });
+      // the assigned port is in use by this subscriber → it is Occupied; marking it Vacant takes the assignment back
+      dlg.querySelectorAll('[data-cpm]').forEach(r2=>r2.onchange=()=>{ const i=+r2.dataset.cpm; st.marks[i]=r2.dataset.cpv; if(st.asg===i&&r2.dataset.cpv!=='occupied') st.asg=null; paint(); });
+      dlg.querySelectorAll('[data-cpa]').forEach(r2=>r2.onchange=()=>{ const i=+r2.dataset.cpa;
+        if(Number.isInteger(st.asg)&&st.asg!==i) st.marks[st.asg]=st.asgWas;   // a wrong pick moved → the earlier port gets its own mark back
+        if(st.asg!==i) st.asgWas=st.marks[i]; st.asg=i; st.marks[i]='occupied'; paint(); });
       dlg.querySelector('#cpCancel').onclick=()=>{ try{dlg.close();}catch(_e){} };
       dlg.querySelector('#cpSave').onclick=async()=>{
-        const n2=portNpCountC(st.stencil), N2=n2*8;
-        if(!n2||st.marks.slice(0,N2).filter(Boolean).length!==N2) return;
+        const n2=portNpCountC(st.stencil), N2=n2*8, labs2=portNpLabelsC(st.stencil);
+        if(!n2||st.marks.slice(0,N2).filter(Boolean).length!==N2||!asgOk(N2)) return;
         const sv=dlg.querySelector('#cpSave'); sv.disabled=true; sv.textContent='Saving…';
         const ports=[]; let vac=0;
-        for(let i=0;i<N2;i++){ const v=st.marks[i]; if(v==='vacant')vac++; ports.push({np:Math.floor(i/8)+1,port:(i%8)+1,status:v}); }
+        for(let i=0;i<N2;i++){ const v=st.marks[i]; if(v==='vacant')vac++; const row={np:Math.floor(i/8)+1,port:(i%8)+1,status:v}; if(i===st.asg) row.assigned=true; ports.push(row); }
         try{
           const client=window.dashAuthClient; if(!client) throw new Error('Not signed in — reload the page');
           const {error}=await client.from('job_port_readings').upsert(
             {job_id:j.id,team:j.team||'CONSOLE',stencil:st.stencil.trim().toUpperCase(),np_count:n2,total_ports:N2,vacant_count:vac,ports},{onConflict:'job_id'});
           if(error) throw error;
-          histLog(j.id,`🔌 Port reading filed via console by ${jobPhotoWho()}: ${st.stencil.trim().toUpperCase()} — ${vac}/${N2} vacant`);
+          histLog(j.id,`🔌 Port reading filed via console by ${jobPhotoWho()}: ${st.stencil.trim().toUpperCase()} — ${vac}/${N2} vacant · port assigned NP${labs2[Math.floor(st.asg/8)]} P${st.asg%8+1}`);
           dlg.dataset.saved='1'; try{dlg.close();}catch(_e){}
         }catch(e){ sv.disabled=false; sv.textContent='Save ports & complete'; const er=dlg.querySelector('#cpErr'); if(er) er.textContent='Not saved: '+(e.message||e); }
       };
@@ -3935,6 +3957,7 @@ async function qaReportFetchLabels(ids,onProgress){
 // made, its cells say NOT LOADED and the dialog names what is missing.
 //   WIMS  = the team's filed material declaration (modem serial, FOC reel) — the same qa.validation_wims_export the ZIP sheet uses
 //   ports = the NAP stencil typed in the port reading at close-out (public.job_port_readings, live since 2026-12-22)
+//           + the PORT ASSIGNED the team picked there (ports[].assigned, required at close-out since v2026-12-28.3)
 async function qaReportFetchWims(jobsInRange,onProgress){
   if(!window.QaWimsExport) throw new Error('WIMS export module is unavailable');
   const map={};
@@ -3948,10 +3971,10 @@ async function qaReportFetchPorts(ids){
   const m={}, unique=[...new Set(ids.map(String))];
   for(let start=0;start<unique.length;start+=100){
     const q=unique.slice(start,start+100).map(encodeURIComponent).join(',');
-    const r=await fetch(`${SUPA_URL}/rest/v1/job_port_readings?select=job_id,stencil&job_id=in.(${q})&limit=1000`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
+    const r=await fetch(`${SUPA_URL}/rest/v1/job_port_readings?select=job_id,stencil,ports&job_id=in.(${q})&limit=1000`,{headers:{apikey:SUPA_KEY,Authorization:'Bearer '+dashTok()}});
     if(!r.ok)throw new Error(await qaReportHttpError(r,'NAP / port readings')); const page=await r.json();
     if(!Array.isArray(page))throw new Error('NAP / port readings were unreadable');
-    page.forEach(x=>{m[x.job_id]={stencil:x.stencil||''};});
+    page.forEach(x=>{m[x.job_id]={stencil:x.stencil||'',assigned:QaValidationReport.portAssignedOf(x.stencil,x.ports)};});   // keep the answer, not the 8–48 port rows
   }
   return m;
 }
@@ -4003,7 +4026,7 @@ async function runQaReport(dlg){
     let wims=null, ports=null; const lacking=[];
     try{ wims=await qaReportFetchWims(jobsInRange,(n,t)=>say(`Loading modem serial and reel (WIMS)… ${n} / ${t} JO`)); }catch(e){ lacking.push('modem serial / reel (WIMS)'); console.warn('QA report · WIMS:',e); }
     say('Loading NAP codes…');
-    try{ ports=await qaReportFetchPorts(jobsInRange.map(j=>j.id)); }catch(e){ lacking.push('NAP code'); console.warn('QA report · ports:',e); }
+    try{ ports=await qaReportFetchPorts(jobsInRange.map(j=>j.id)); }catch(e){ lacking.push('NAP code / port assigned'); console.warn('QA report · ports:',e); }
     const rep=QaValidationReport.build({jobs:jobsInRange,photos:labels,orgs:orgById,from,to,wims,ports});
     const wb=QaValidationReport.toWorkbook(QaValidationReport.toSheets(rep));
     const out=XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true});

@@ -108,12 +108,27 @@
       reelNo: each(function (r) { return second(r.foc_reel_no, r.foc2_reel_no); })
     };
   }
+  // PORT ASSIGNED (owner 2026-12-28) = the port the subscriber was connected to. The team picks it in the port reading at close-out
+  // (ports[].assigned === true). np in ports[] is the box's POSITION in the stencil, so the real NP number comes from the stencil
+  // ("NP6-7-8", box 2 → NP7). Readings from before that field: the "P#" the team typed after the NP in the stencil, when there is one.
+  function npLabels(stencil) {
+    var m = String(stencil == null ? '' : stencil).toUpperCase().match(/NP\s*(\d+(?:\s*-\s*\d+)*)/);
+    return m ? m[1].split('-').map(function (x) { return x.trim(); }) : [];
+  }
+  function portAssignedOf(stencil, ports) {
+    var labels = npLabels(stencil), hit = null;
+    (Array.isArray(ports) ? ports : []).forEach(function (p) { if (!hit && p && p.assigned === true) hit = p; });
+    if (hit) return 'NP' + (labels[hit.np - 1] || hit.np) + ' P' + hit.port;
+    var m = String(stencil == null ? '' : stencil).toUpperCase().match(/NP\s*\d+(?:\s*-\s*\d+)*[\s,.\/-]*(?:PORT|P)\s*[-#.:]?\s*(\d{1,2})\s*$/);
+    return m ? (labels.length === 1 ? 'NP' + labels[0] + ' ' : '') + 'P' + Number(m[1]) : '';
+  }
   // null wims / ports = that source could not be read → the cells say so instead of looking empty
   function infoOf(job, wims, ports) {
     var w = wims ? wimsOf(wims[job.id]) : { modem: NOT_LOADED, reelStart: NOT_LOADED, reelEnd: NOT_LOADED, reelNo: NOT_LOADED };
     var p = ports ? ports[job.id] : null;
     return { jo: String(job.job_order_no == null ? '' : job.job_order_no), mobile: mobileOf(job), address: addressOf(job), plan: String(job.plan == null ? '' : job.plan),
       nap: ports ? (p && has(p.stencil) ? String(p.stencil).trim() : '') : NOT_LOADED,
+      port: ports ? (p ? (typeof p.assigned === 'string' ? p.assigned : portAssignedOf(p.stencil, p.ports)) : '') : NOT_LOADED,
       modem: w.modem, reelStart: w.reelStart, reelEnd: w.reelEnd, reelNo: w.reelNo,
       upload: job.validated === true && has(job.qa_uploaded_at) ? UPLOADED : NOT_UPLOADED };
   }
@@ -163,21 +178,21 @@
   }
   var STATUS_STYLE = { 'COMPLIANCE': 'st_ok', 'NON COMPLIANCE': 'st_no', 'PENDING': 'st_pend' };
   var MARK_STYLE = {}; MARK_STYLE[YES] = 'yes'; MARK_STYLE[NO] = 'no'; MARK_STYLE[NA] = 'na';
-  var INFO_NOTE = '    ·    MODEM / REEL = galing sa WIMS declaration ng team    ·    NAP CODE = stencil na tinype ng team sa port reading (mula Dec 22, 2026)    ·    QA UPLOAD STATUS = ang check na "Uploaded" sa QA Validation';
+  var INFO_NOTE = '    ·    MODEM / REEL = galing sa WIMS declaration ng team    ·    NAP CODE = stencil na tinype ng team sa port reading (mula Dec 22, 2026)    ·    PORT ASSIGNED = port na pinili ng team sa close-out (mas lumang JO: ang "P#" na tinype sa stencil, kung mayroon)    ·    QA UPLOAD STATUS = ang check na "Uploaded" sa QA Validation';
   var LEGEND = YES + ' = may na-upload na photo sa requirement    ' + NO + ' = walang photo    ' + NA + ' = hindi kasama sa checklist ng JO na iyon (mas lumang checklist)    ·    DATE COMPLETED = unang completion ng JO (hindi nagbabago kahit ibalik ng QA)' + INFO_NOTE;
   var UPLOAD_STYLE = {}; UPLOAD_STYLE[UPLOADED] = 'st_ok'; UPLOAD_STYLE[NOT_UPLOADED] = 'st_pend';
-  // The first 15 columns of every contractor sheet, in the order the owner listed them; idCol = 'WO NO.' or 'TICKET NO.'
-  var LEAD_W = [4, 18, 16, 28, 16, 44, 22, 20, 20, 11, 13, 16, 22, 20, 12], LEAD = LEAD_W.length;
+  // The first 16 columns of every contractor sheet, in the order the owner listed them; idCol = 'WO NO.' or 'TICKET NO.'
+  var LEAD_W = [4, 18, 16, 28, 16, 44, 22, 13, 20, 20, 11, 13, 16, 22, 20, 12], LEAD = LEAD_W.length;
   function leadHead(s, idCol) {
-    ['#', 'JO NO.', 'ACCT NO', 'NAME', 'MOBILE NO.', 'COMPLETE ADDRESS', 'NAP CODE', 'PACKAGE', 'MODEM SERIAL NO.', 'REEL START (M)', 'REEL END (M)', 'REEL NO.', 'DATE COMPLETED', idCol, 'TEAM']
+    ['#', 'JO NO.', 'ACCT NO', 'NAME', 'MOBILE NO.', 'COMPLETE ADDRESS', 'NAP CODE', 'PORT ASSIGNED', 'PACKAGE', 'MODEM SERIAL NO.', 'REEL START (M)', 'REEL END (M)', 'REEL NO.', 'DATE COMPLETED', idCol, 'TEAM']
       .forEach(function (h, i) { put(s, HEAD, i, h, 'head'); });
   }
   function leadRow(s, r, n, row) {
     var x = row.info;
     put(s, r, 0, n, 'center'); put(s, r, 1, x.jo, 'text'); put(s, r, 2, row.acct, 'text'); put(s, r, 3, row.name, 'text'); put(s, r, 4, x.mobile, 'text');
-    put(s, r, 5, x.address, 'wrap'); put(s, r, 6, x.nap, 'text'); put(s, r, 7, x.plan, 'text'); put(s, r, 8, x.modem, 'text');
-    put(s, r, 9, x.reelStart, 'ctext'); put(s, r, 10, x.reelEnd, 'ctext'); put(s, r, 11, x.reelNo, 'text');
-    put(s, r, 12, row.completed, 'center'); put(s, r, 13, row.id, 'text'); put(s, r, 14, row.team, 'center');
+    put(s, r, 5, x.address, 'wrap'); put(s, r, 6, x.nap, 'text'); put(s, r, 7, x.port, 'ctext'); put(s, r, 8, x.plan, 'text'); put(s, r, 9, x.modem, 'text');
+    put(s, r, 10, x.reelStart, 'ctext'); put(s, r, 11, x.reelEnd, 'ctext'); put(s, r, 12, x.reelNo, 'text');
+    put(s, r, 13, row.completed, 'center'); put(s, r, 14, row.id, 'text'); put(s, r, 15, row.team, 'center');
   }
 
   // A sheet under construction: rows of [value, styleName] cells.
@@ -358,7 +373,7 @@
   }
   function fileName(from, to) { return 'AHBA_QA_Validation_Report_' + (from === to ? from : from + '_to_' + to) + '.xlsx'; }
 
-  return { CHECKLIST: CHECKLIST, V1: V1, V2: V2, BY_TYPE: BY_TYPE, MAX_DAYS: MAX_DAYS, YES: YES, NO: NO, NA: NA, STYLES: STYLES, COLUMNS: COLUMNS, LEAD: LEAD, NOT_LOADED: NOT_LOADED, UPLOADED: UPLOADED, NOT_UPLOADED: NOT_UPLOADED, wimsOf: wimsOf, infoOf: infoOf,
+  return { CHECKLIST: CHECKLIST, V1: V1, V2: V2, BY_TYPE: BY_TYPE, MAX_DAYS: MAX_DAYS, YES: YES, NO: NO, NA: NA, STYLES: STYLES, COLUMNS: COLUMNS, LEAD: LEAD, NOT_LOADED: NOT_LOADED, UPLOADED: UPLOADED, NOT_UPLOADED: NOT_UPLOADED, wimsOf: wimsOf, portAssignedOf: portAssignedOf, npLabels: npLabels, infoOf: infoOf,
     canon: canon, labelsFor: labelsFor, kindOf: kindOf, statusOf: statusOf, rangeError: rangeError, sheetName: sheetName, build: build, toSheets: toSheets,
     toWorkbook: toWorkbook, rangeQuery: rangeQuery, fileName: fileName };
 });
